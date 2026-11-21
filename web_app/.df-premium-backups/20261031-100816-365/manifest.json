@@ -1,0 +1,54 @@
+﻿{
+    "project":  "C:\\Users\\stefano.faria\\Desktop\\analise_dados\\dados_futebol\\jogos_ogol\\web_app",
+    "files":  [
+                  {
+                      "path":  "templates\\index.html",
+                      "existed":  true
+                  },
+                  {
+                      "path":  "templates\\club.html",
+                      "existed":  true
+                  },
+                  {
+                      "path":  "templates\\clubes.html",
+                      "existed":  true
+                  },
+                  {
+                      "path":  "templates\\directory.html",
+                      "existed":  true
+                  },
+                  {
+                      "path":  "templates\\entity.html",
+                      "existed":  true
+                  },
+                  {
+                      "path":  "templates\\league.html",
+                      "existed":  true
+                  },
+                  {
+                      "path":  "templates\\match.html",
+                      "existed":  true
+                  },
+                  {
+                      "path":  "templates\\stats.html",
+                      "existed":  true
+                  },
+                  {
+                      "path":  "static\\css\\premium.css",
+                      "existed":  false
+                  },
+                  {
+                      "path":  "static\\js\\shell.js",
+                      "existed":  false
+                  },
+                  {
+                      "path":  "static\\js\\home-premium.js",
+                      "existed":  false
+                  },
+                  {
+                      "path":  "static\\js\\directory-premium.js",
+                      "existed":  false
+                  }
+              ],
+    "createdAt":  "2026-10-31T10:08:16.4317954-03:00"
+}

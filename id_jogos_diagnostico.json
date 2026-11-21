@@ -1,105 +1,305 @@
 {
-  "gerado_em": "2026-10-30T16:12:22",
+  "gerado_em": "2026-11-10T11:07:51",
   "campeonatos": [
     {
       "campeonato": "Espanhol",
       "temporada": "2026/2027",
-      "de": "2026-10-27",
-      "ate": "2026-10-29",
+      "de": "2026-11-08",
+      "ate": "2026-11-09",
       "diagnostico": {
         "paginas": 4,
         "eventos_por_status": {
-          "canceled": 1,
-          "finished": 99,
+          "finished": 119,
           "postponed": 1
         },
-        "finalizados_na_temporada": 99,
-        "finalizados_no_intervalo": 0,
+        "finalizados_na_temporada": 119,
+        "finalizados_no_intervalo": 5,
         "primeira_data": "2026-08-15",
-        "ultima_data": "2026-10-26"
-      }
-    },
-    {
-      "campeonato": "Espanhol",
-      "temporada": "2025/2026",
-      "de": null,
-      "ate": "2026-10-29",
-      "diagnostico": {
-        "paginas": 13,
-        "eventos_por_status": {
-          "finished": 380,
-          "postponed": 3
-        },
-        "finalizados_na_temporada": 380,
-        "finalizados_no_intervalo": 380,
-        "primeira_data": "2025-08-15",
-        "ultima_data": "2026-05-24"
-      }
-    },
-    {
-      "campeonato": "Espanhol",
-      "temporada": "2024/2025",
-      "de": null,
-      "ate": "2026-10-29",
-      "diagnostico": {
-        "paginas": 13,
-        "eventos_por_status": {
-          "finished": 380,
-          "postponed": 3
-        },
-        "finalizados_na_temporada": 380,
-        "finalizados_no_intervalo": 380,
-        "primeira_data": "2024-08-15",
-        "ultima_data": "2025-05-25"
+        "ultima_data": "2026-11-08"
       }
     },
     {
       "campeonato": "Italiano",
       "temporada": "2026/2027",
-      "de": null,
-      "ate": "2026-10-29",
+      "de": "2026-11-08",
+      "ate": "2026-11-09",
+      "diagnostico": {
+        "paginas": 4,
+        "eventos_por_status": {
+          "finished": 110
+        },
+        "finalizados_na_temporada": 110,
+        "finalizados_no_intervalo": 5,
+        "primeira_data": "2026-08-22",
+        "ultima_data": "2026-11-08"
+      }
+    },
+    {
+      "campeonato": "Inglês",
+      "temporada": "2026/2027",
+      "de": "2026-11-08",
+      "ate": "2026-11-09",
+      "diagnostico": {
+        "paginas": 4,
+        "eventos_por_status": {
+          "finished": 100
+        },
+        "finalizados_na_temporada": 100,
+        "finalizados_no_intervalo": 5,
+        "primeira_data": "2026-08-21",
+        "ultima_data": "2026-11-08"
+      }
+    },
+    {
+      "campeonato": "Brasileiro",
+      "temporada": "2026",
+      "de": "2026-11-07",
+      "ate": "2026-11-09",
+      "diagnostico": {
+        "paginas": 12,
+        "eventos_por_status": {
+          "finished": 339,
+          "postponed": 8
+        },
+        "finalizados_na_temporada": 339,
+        "finalizados_no_intervalo": 0,
+        "primeira_data": "2026-01-28",
+        "ultima_data": "2026-11-06"
+      }
+    },
+    {
+      "campeonato": "Alemão",
+      "temporada": "2026/2027",
+      "de": "2026-11-08",
+      "ate": "2026-11-09",
+      "diagnostico": {
+        "paginas": 3,
+        "eventos_por_status": {
+          "finished": 81
+        },
+        "finalizados_na_temporada": 81,
+        "finalizados_no_intervalo": 3,
+        "primeira_data": "2026-08-28",
+        "ultima_data": "2026-11-08"
+      }
+    },
+    {
+      "campeonato": "Francês",
+      "temporada": "2026/2027",
+      "de": "2026-11-08",
+      "ate": "2026-11-09",
       "diagnostico": {
         "paginas": 3,
         "eventos_por_status": {
           "finished": 90
         },
         "finalizados_na_temporada": 90,
-        "finalizados_no_intervalo": 90,
-        "primeira_data": "2026-08-22",
-        "ultima_data": "2026-10-29"
+        "finalizados_no_intervalo": 6,
+        "primeira_data": "2026-08-21",
+        "ultima_data": "2026-11-08"
       }
     },
     {
-      "campeonato": "Italiano",
-      "temporada": "2025/2026",
-      "de": null,
-      "ate": "2026-10-29",
+      "campeonato": "Português",
+      "temporada": "2026/2027",
+      "de": "2026-11-07",
+      "ate": "2026-11-09",
       "diagnostico": {
-        "paginas": 13,
+        "paginas": 4,
         "eventos_por_status": {
-          "finished": 380,
+          "finished": 98,
+          "postponed": 2
+        },
+        "finalizados_na_temporada": 98,
+        "finalizados_no_intervalo": 7,
+        "primeira_data": "2026-08-07",
+        "ultima_data": "2026-11-08"
+      }
+    },
+    {
+      "campeonato": "Holandês",
+      "temporada": "2026/2027",
+      "de": "2026-11-08",
+      "ate": "2026-11-09",
+      "diagnostico": {
+        "paginas": 4,
+        "eventos_por_status": {
+          "finished": 108,
+          "postponed": 1
+        },
+        "finalizados_na_temporada": 108,
+        "finalizados_no_intervalo": 5,
+        "primeira_data": "2026-08-07",
+        "ultima_data": "2026-11-08"
+      }
+    },
+    {
+      "campeonato": "Norueguês",
+      "temporada": "2026",
+      "de": "2026-11-02",
+      "ate": "2026-11-09",
+      "diagnostico": {
+        "paginas": 8,
+        "eventos_por_status": {
+          "finished": 208,
+          "postponed": 16
+        },
+        "finalizados_na_temporada": 208,
+        "finalizados_no_intervalo": 8,
+        "primeira_data": "2026-03-14",
+        "ultima_data": "2026-11-09"
+      }
+    },
+    {
+      "campeonato": "Belga",
+      "temporada": "2026/2027",
+      "de": "2026-11-08",
+      "ate": "2026-11-09",
+      "diagnostico": {
+        "paginas": 4,
+        "eventos_por_status": {
+          "finished": 99,
+          "postponed": 3
+        },
+        "finalizados_na_temporada": 99,
+        "finalizados_no_intervalo": 4,
+        "primeira_data": "2026-08-07",
+        "ultima_data": "2026-11-08"
+      }
+    },
+    {
+      "campeonato": "Belga",
+      "temporada": "2025/2026",
+      "de": "2026-06-01",
+      "ate": "2026-11-09",
+      "diagnostico": {
+        "paginas": 11,
+        "eventos_por_status": {
+          "finished": 321,
+          "postponed": 3
+        },
+        "finalizados_na_temporada": 321,
+        "finalizados_no_intervalo": 0,
+        "primeira_data": "2025-07-25",
+        "ultima_data": "2026-05-31"
+      }
+    },
+    {
+      "campeonato": "Belga",
+      "temporada": "2024/2025",
+      "de": "2025-05-30",
+      "ate": "2026-11-09",
+      "diagnostico": {
+        "paginas": 11,
+        "eventos_por_status": {
+          "finished": 320,
+          "canceled": 1,
+          "postponed": 2
+        },
+        "finalizados_na_temporada": 320,
+        "finalizados_no_intervalo": 0,
+        "primeira_data": "2024-07-26",
+        "ultima_data": "2025-05-29"
+      }
+    },
+    {
+      "campeonato": "MLS",
+      "temporada": "2026",
+      "de": "2026-11-02",
+      "ate": "2026-11-09",
+      "diagnostico": {
+        "paginas": 18,
+        "eventos_por_status": {
+          "finished": 510,
+          "postponed": 4
+        },
+        "finalizados_na_temporada": 510,
+        "finalizados_no_intervalo": 15,
+        "primeira_data": "2026-02-21",
+        "ultima_data": "2026-11-07"
+      }
+    },
+    {
+      "campeonato": "Mexicano",
+      "temporada": "2026/2027",
+      "de": null,
+      "ate": "2026-11-09",
+      "diagnostico": {
+        "paginas": 5,
+        "eventos_por_status": {
+          "finished": 143,
           "postponed": 5
         },
-        "finalizados_na_temporada": 380,
-        "finalizados_no_intervalo": 380,
-        "primeira_data": "2025-08-23",
+        "finalizados_na_temporada": 143,
+        "finalizados_no_intervalo": 143,
+        "primeira_data": "2026-07-16",
+        "ultima_data": "2026-11-08"
+      }
+    },
+    {
+      "campeonato": "Mexicano",
+      "temporada": "2025/2026",
+      "de": null,
+      "ate": "2026-11-09",
+      "diagnostico": {
+        "paginas": 6,
+        "eventos_por_status": {
+          "finished": 167,
+          "postponed": 1
+        },
+        "finalizados_na_temporada": 167,
+        "finalizados_no_intervalo": 167,
+        "primeira_data": "2026-01-09",
         "ultima_data": "2026-05-24"
       }
     },
     {
-      "campeonato": "Italiano",
+      "campeonato": "Dinamarquês",
+      "temporada": "2026/2027",
+      "de": null,
+      "ate": "2026-11-09",
+      "diagnostico": {
+        "paginas": 3,
+        "eventos_por_status": {
+          "finished": 84
+        },
+        "finalizados_na_temporada": 84,
+        "finalizados_no_intervalo": 84,
+        "primeira_data": "2026-07-24",
+        "ultima_data": "2026-11-08"
+      }
+    },
+    {
+      "campeonato": "Dinamarquês",
+      "temporada": "2025/2026",
+      "de": null,
+      "ate": "2026-11-09",
+      "diagnostico": {
+        "paginas": 7,
+        "eventos_por_status": {
+          "finished": 193,
+          "postponed": 1
+        },
+        "finalizados_na_temporada": 193,
+        "finalizados_no_intervalo": 193,
+        "primeira_data": "2025-07-18",
+        "ultima_data": "2026-05-21"
+      }
+    },
+    {
+      "campeonato": "Dinamarquês",
       "temporada": "2024/2025",
       "de": null,
-      "ate": "2026-10-29",
+      "ate": "2026-11-09",
       "diagnostico": {
-        "paginas": 13,
+        "paginas": 7,
         "eventos_por_status": {
-          "finished": 380
+          "finished": 193
         },
-        "finalizados_na_temporada": 380,
-        "finalizados_no_intervalo": 380,
-        "primeira_data": "2024-08-17",
-        "ultima_data": "2025-05-25"
+        "finalizados_na_temporada": 193,
+        "finalizados_no_intervalo": 193,
+        "primeira_data": "2024-07-19",
+        "ultima_data": "2025-06-01"
       }
     }
   ]

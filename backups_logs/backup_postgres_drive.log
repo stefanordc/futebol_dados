@@ -1,0 +1,7 @@
+2026-11-21 13:20:36 [INFO] === Iniciando backup diario PostgreSQL -> Google Drive ===
+2026-11-21 13:20:37 [INFO] Gerando dump compactado em 2026-11-21_13-20-36.sql.gz ...
+2026-11-21 13:20:51 [INFO] Dump concluido e validado: 37.13 MB (38934308 bytes)
+2026-11-21 13:20:51 [INFO] Enviando '2026-11-21_13-20-36.sql.gz' (37.13 MB) para futebol_drive: ...
+2026-11-21 13:21:03 [INFO] Upload confirmado no Drive! Nome=2026-11-21_13-20-36.sql.gz | Tamanho=38934308 bytes
+2026-11-21 13:21:03 [INFO] Retencao (ultimos 3): mantendo 1, removendo 0
+2026-11-21 13:21:03 [INFO] === Backup diario concluido com sucesso ===

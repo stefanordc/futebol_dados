@@ -3,28 +3,98 @@
     "campeonato": "LaLiga",
     "pais": "Espanha",
     "ccode3": "ESP",
-    "temporadas": ["2026/2027", "2025/2026", "2024/2025"]
+    "temporadas": ["2026/2027"]
   },
 
   "55": {
     "campeonato": "Serie A",
     "pais": "Itália",
     "ccode3": "ITA",
-    "temporadas": ["2026/2027", "2025/2026", "2024/2025"]
+    "temporadas": ["2026/2027"]
   },
 
-  "26": {
+  "268": {
     "campeonato": "Brasileiro",
     "pais": "Brasil",
     "ccode3": "BRA",
-    "temporadas": ["2026", "2025", "2024"]
+    "temporadas": ["2026"]
   },
 
   "47": {
     "campeonato": "Premier League",
     "pais": "Inglaterra",
     "ccode3": "ENG",
-    "temporadas": ["2026/2027", "2025/2026", "2024/2025"]
+    "temporadas": ["2026/2027"]
+  },
+
+  "54": {
+    "campeonato": "Bundesliga",
+    "pais": "Alemanha",
+    "ccode3": "GER",
+    "temporadas": ["2026/2027"]
+  },
+
+  "53": {
+    "campeonato": "Ligue 1",
+    "pais": "França",
+    "ccode3": "FRA",
+    "temporadas": ["2026/2027"]
+  },
+
+  "61": {
+    "campeonato": "Português",
+    "pais": "Portugal",
+    "ccode3": "POR",
+    "temporadas": ["2026/2027"]
+  },
+
+  "57": {
+    "campeonato": "Eredivisie",
+    "pais": "Holanda",
+    "ccode3": "NED",
+    "temporadas": ["2026/2027"]
+  },
+
+  "59": {
+    "campeonato": "Eliteserien",
+    "pais": "Noruega",
+    "ccode3": "NOR",
+    "temporadas": ["2026"]
+  },
+
+  "40": {
+    "campeonato": "Belga",
+    "pais": "Bélgica",
+    "ccode3": "BEL",
+    "temporadas": ["2026/2027"]
+  },
+
+  "130": {
+    "campeonato": "MLS",
+    "pais": "Estados Unidos",
+    "ccode3": "USA",
+    "temporadas": ["2026"]
+  },
+
+  "230": {
+    "campeonato": "Liga MX",
+    "pais": "México",
+    "ccode3": "MEX",
+    "temporadas": ["2026/2027 - Clausura", "2026/2027 - Apertura"]
+  },
+
+  "46": {
+    "campeonato": "Dinamarquês",
+    "pais": "Dinamarca",
+    "ccode3": "DEN",
+    "temporadas": ["2026/2027"]
+  },
+
+  "71": {
+    "campeonato": "Turco",
+    "pais": "Turquia",
+    "ccode3": "TUR",
+    "temporadas": ["2026/2027","2025/2026","2024/2025"]
   }
 
 }

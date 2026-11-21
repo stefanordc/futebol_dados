@@ -1,9 +1,3 @@
-"""Coleta IDs dos jogos finalizados no FotMob após a última data no banco.
-
-Lê campeonatos_fotmob.json (um ou vários campeonatos/temporadas) e grava
-id_jogos.txt no mesmo formato JSON da coleta Sofascore.
-"""
-
 from __future__ import annotations
 
 import json
@@ -21,7 +15,7 @@ from dados_fotmob import (
     BRASILIA_TZ,
     carregar_variaveis_de_ambiente,
     conexao_bd,
-    maior_data_campeonato,
+    sincronizar_calendario_liga,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S")
@@ -149,12 +143,34 @@ def _jogo_finalizado_fixture(jogo: dict) -> bool:
     return chave in ("finished", "fulltime_short", "fulltime")
 
 
-def extrair_ids_apos_data(payload: dict, data_minima) -> list[int]:
-    """Só jogos FINALIZADOS com data >= última coletada (corte por data, não por rodada).
+def ids_ja_coletados_com_placar(conn, id_fotmob_campeonato: int, temporada: str) -> set[int]:
+    """IDs FotMob já com coleta COMPLETA (estatísticas), não só placar do calendário."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT j.id_fotmob
+            FROM jogos j
+            JOIN campeonatos c ON c.id = j.campeonato_id
+            WHERE c.id_fotmob = %s
+              AND j.temporada = %s
+              AND j.id_fotmob IS NOT NULL
+              AND EXISTS (
+                SELECT 1 FROM estatisticas e
+                WHERE e.jogo_id = j.id AND e.periodo = 'Completo'
+              )
+            """,
+            (int(id_fotmob_campeonato), str(temporada)),
+        )
+        return {int(r[0]) for r in cur.fetchall() if r[0] is not None}
 
-    data_minima = maior data com placar no banco; jogos com data menor são ignorados.
-    O mesmo dia ainda entra (pode faltar um jogo). Ordena por data ascendente.
+
+def extrair_ids_faltantes(payload: dict, ids_coletados: set[int] | None = None) -> list[int]:
+    """Todos os FINALIZADOS ainda sem coleta completa (matchDetails/estatísticas).
+
+    Não corta por data: jogo adiado/antecipado, falha antiga ou só-calendário
+    continua entrando até existir estatisticas Completo. Ordena por data.
     """
+    coletados = ids_coletados or set()
     matches = (payload.get("fixtures") or {}).get("allMatches") or []
     vistos: set[int] = set()
     escolhidos: list[tuple] = []  # (data, id)
@@ -162,18 +178,19 @@ def extrair_ids_apos_data(payload: dict, data_minima) -> list[int]:
         if not isinstance(jogo, dict) or not _jogo_finalizado_fixture(jogo):
             continue
         data = _data_jogo(jogo)
-        if data is None:
-            continue
-        # data == última: ainda pode haver jogo do mesmo dia não coletado
-        if data_minima is not None and data < data_minima:
-            continue
         mid = _to_int(jogo.get("id"))
-        if mid is None or mid in vistos:
+        if mid is None or mid in vistos or mid in coletados:
             continue
         vistos.add(mid)
-        escolhidos.append((data, mid))
+        escolhidos.append((data or datetime.min.date(), mid))
     escolhidos.sort(key=lambda x: (x[0], x[1]))
     return [mid for _, mid in escolhidos]
+
+
+# Compat: nome antigo usado em testes/scripts externos
+def extrair_ids_apos_data(payload: dict, data_minima=None) -> list[int]:
+    del data_minima
+    return extrair_ids_faltantes(payload, set())
 
 
 def gravar_json(caminho: Path, dados: dict) -> None:
@@ -198,10 +215,10 @@ def main() -> None:
         with conexao_bd() as conn:
             for i, camp in enumerate(campeonatos, start=1):
                 rotulo = f"{camp['campeonato']} {camp['temporada']}"
-                ultima = maior_data_campeonato(conn, camp["id_campeonato"], camp["temporada"])
+                ja = ids_ja_coletados_com_placar(conn, camp["id_campeonato"], camp["temporada"])
                 logger.info(
-                    "[%d/%d] %s | id=%s | última data no banco=%s",
-                    i, len(campeonatos), rotulo, camp["id_campeonato"], ultima or "(nenhuma)",
+                    "[%d/%d] %s | id=%s | já com placar no banco=%d",
+                    i, len(campeonatos), rotulo, camp["id_campeonato"], len(ja),
                 )
                 entrada = {
                     "id_campeonato": camp["id_campeonato"],
@@ -216,13 +233,28 @@ def main() -> None:
                     dados = cliente.fetch_json(url, tentativas=3)
                     if not isinstance(dados, dict):
                         raise RuntimeError(f"Resposta inválida de {url}")
-                    ids = extrair_ids_apos_data(dados, ultima)
+                    # Sempre sincroniza o calendário completo (rodadas futuras incluídas).
+                    cal = sincronizar_calendario_liga(
+                        conn,
+                        dados,
+                        id_fotmob_campeonato=camp["id_campeonato"],
+                        temporada=camp["temporada"],
+                        nome_campeonato=camp.get("campeonato"),
+                        pais=camp.get("pais"),
+                    )
+                    conn.commit()
+                    logger.info(
+                        "   calendário: fixtures=%s inseridos=%s atualizados=%s",
+                        cal["total_fixtures"], cal["inseridos"], cal["atualizados"],
+                    )
+                    ids = extrair_ids_faltantes(dados, ja)
                     entrada["ids_jogos"] = ids
                     logger.info(
-                        "   %d jogo(s) finalizado(s) com data >= %s (só finalizados; corte por data).",
-                        len(ids), ultima or "o início",
+                        "   %d jogo(s) finalizado(s) ainda sem placar no banco.",
+                        len(ids),
                     )
                 except Exception as e:
+                    conn.rollback()
                     entrada["erro"] = str(e)
                     logger.error("   Falha em %s: %s", rotulo, e)
                 saida["campeonatos"].append(entrada)

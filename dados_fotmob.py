@@ -1,3 +1,4 @@
+
 import json
 import logging
 import os
@@ -1255,6 +1256,10 @@ def temporada_do_jogo(general, info, data):
                  or g(info, "Tournament", "selectedSeason"))
     if temporada or not data:
         return temporada
+    # Ligas de calendário anual (ex.: Brasileirão): temporada = ano civil.
+    ccode = str(general.get("countryCode") or "").upper()
+    if ccode in ("BRA", "USA", "CAN", "CHN", "JPN", "KOR", "NOR", "SWE"):
+        return str(data.year)
     inicio = data.year if data.month >= 7 else data.year - 1
     logger.warning("Temporada não informada pelo FotMob; inferida pela data: %s/%s. "
                    "Defina TEMPORADA no topo do script se não for essa.", inicio, inicio + 1)
@@ -1655,11 +1660,18 @@ def jogo_ja_existe(conn, id_fotmob):
 
 
 def resumo_jogo_fotmob(conn, id_fotmob):
-    """Retorna {id, data, gols_casa, campeonato_id_fotmob, temporada} ou None."""
+    """Retorna resumo do jogo + se a coleta completa (stats) já foi feita.
+
+    Placares vindos só do calendário NÃO contam como coleta completa.
+    """
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT j.id, j.data, j.gols_casa, j.temporada, c.id_fotmob AS campeonato_id_fotmob
+            SELECT j.id, j.data, j.gols_casa, j.temporada, c.id_fotmob AS campeonato_id_fotmob,
+                   EXISTS (
+                     SELECT 1 FROM estatisticas e
+                     WHERE e.jogo_id = j.id AND e.periodo = 'Completo'
+                   ) AS coleta_completa
             FROM jogos j
             JOIN campeonatos c ON c.id = j.campeonato_id
             WHERE j.id_fotmob = %s
@@ -1678,6 +1690,7 @@ def resumo_jogo_fotmob(conn, id_fotmob):
         "gols_casa": row[2],
         "temporada": row[3],
         "campeonato_id_fotmob": row[4],
+        "coleta_completa": bool(row[5]),
     }
 
 
@@ -1849,55 +1862,95 @@ def garantir_tecnico(cur, id_fotmob, nome, nacionalidade, cache):
 
 
 def garantir_arbitro(cur, id_fotmob, nome, pais_id, foto, cache):
+    """Resolve árbitro sem quebrar o unique lower(btrim(nome)) (acentos/duplicatas)."""
     if not nome and not id_fotmob:
         return None
     if id_fotmob and id_fotmob in cache:
         return cache[id_fotmob]
+
+    arb_id = None
     if id_fotmob:
         cur.execute("SELECT id FROM arbitros WHERE id_fotmob = %s", (id_fotmob,))
         row = cur.fetchone()
         if row:
-            cur.execute(
-                """
-                UPDATE arbitros
-                SET nome = COALESCE(%s, nome),
-                    pais_id = COALESCE(%s, pais_id),
-                    foto = COALESCE(%s, foto),
-                    atualizado_em = now()
-                WHERE id = %s
-                """,
-                (nome, pais_id, foto, row[0]),
-            )
-            cache[id_fotmob] = row[0]
-            return row[0]
-    if nome:
-        cur.execute("SELECT id FROM arbitros WHERE lower(btrim(nome)) = lower(btrim(%s))", (nome,))
+            arb_id = row[0]
+
+    if arb_id is None and nome:
+        cur.execute(
+            "SELECT id FROM arbitros WHERE lower(btrim(nome)) = lower(btrim(%s)) ORDER BY id_fotmob NULLS LAST, id LIMIT 1",
+            (nome,),
+        )
         row = cur.fetchone()
         if row:
-            if id_fotmob:
-                cur.execute(
-                    """
-                    UPDATE arbitros
-                    SET id_fotmob = COALESCE(id_fotmob, %s),
-                        pais_id = COALESCE(%s, pais_id),
-                        foto = COALESCE(%s, foto),
-                        atualizado_em = now()
-                    WHERE id = %s
-                    """,
-                    (id_fotmob, pais_id, foto, row[0]),
-                )
-            if id_fotmob:
-                cache[id_fotmob] = row[0]
-            return row[0]
-    cur.execute(
-        """
-        INSERT INTO arbitros (id_fotmob, nome, pais_id, foto)
-        VALUES (%s, %s, %s, %s)
-        RETURNING id
-        """,
-        (id_fotmob, nome or f"Árbitro {id_fotmob}", pais_id, foto),
-    )
-    arb_id = cur.fetchone()[0]
+            arb_id = row[0]
+
+    if arb_id is not None:
+        # Atualiza metadados; só muda o nome se não colidir com outro registro.
+        cur.execute(
+            """
+            UPDATE arbitros
+            SET pais_id = COALESCE(%s, pais_id),
+                foto = COALESCE(%s, foto),
+                id_fotmob = COALESCE(id_fotmob, %s),
+                nome = CASE
+                    WHEN %s IS NULL OR btrim(%s) = '' THEN nome
+                    WHEN EXISTS (
+                        SELECT 1 FROM arbitros a2
+                        WHERE lower(btrim(a2.nome)) = lower(btrim(%s))
+                          AND a2.id <> arbitros.id
+                    ) THEN nome
+                    ELSE %s
+                END,
+                atualizado_em = now()
+            WHERE id = %s
+            """,
+            (pais_id, foto, id_fotmob, nome, nome, nome, nome, arb_id),
+        )
+        if id_fotmob:
+            cache[id_fotmob] = arb_id
+        return arb_id
+
+    cur.execute("SAVEPOINT sp_garantir_arbitro")
+    try:
+        cur.execute(
+            """
+            INSERT INTO arbitros (id_fotmob, nome, pais_id, foto)
+            VALUES (%s, %s, %s, %s)
+            RETURNING id
+            """,
+            (id_fotmob, nome or f"Árbitro {id_fotmob}", pais_id, foto),
+        )
+        arb_id = cur.fetchone()[0]
+        cur.execute("RELEASE SAVEPOINT sp_garantir_arbitro")
+    except Exception:
+        cur.execute("ROLLBACK TO SAVEPOINT sp_garantir_arbitro")
+        if nome:
+            cur.execute(
+                "SELECT id FROM arbitros WHERE lower(btrim(nome)) = lower(btrim(%s)) ORDER BY id LIMIT 1",
+                (nome,),
+            )
+            row = cur.fetchone()
+            if row:
+                arb_id = row[0]
+                if id_fotmob:
+                    cur.execute(
+                        """
+                        UPDATE arbitros
+                        SET id_fotmob = COALESCE(id_fotmob, %s),
+                            pais_id = COALESCE(%s, pais_id),
+                            foto = COALESCE(%s, foto),
+                            atualizado_em = now()
+                        WHERE id = %s
+                        """,
+                        (id_fotmob, pais_id, foto, arb_id),
+                    )
+        if arb_id is None and id_fotmob:
+            cur.execute("SELECT id FROM arbitros WHERE id_fotmob = %s", (id_fotmob,))
+            row = cur.fetchone()
+            arb_id = row[0] if row else None
+        if arb_id is None:
+            raise
+
     if id_fotmob:
         cache[id_fotmob] = arb_id
     return arb_id
@@ -2589,25 +2642,13 @@ def main():
                                 "Última data coletada (com placar) %s / %s: %s",
                                 id_camp_meta, temp_meta, ultimas_datas[chave_meta] or "(nenhuma)",
                             )
-                        ultima_meta = ultimas_datas[chave_meta]
                         resumo = resumo_jogo_fotmob(conn, id_jogo)
-                        if resumo and resumo.get("gols_casa") is not None:
+                        # Só pula se já tiver estatísticas Completo (não basta placar do calendário).
+                        if resumo and resumo.get("coleta_completa"):
                             ignorados_data += 1
                             logger.info(
-                                "[%d/%d] Jogo %s ignorado: já coletado (placar em %s).",
+                                "[%d/%d] Jogo %s ignorado: coleta completa já feita (%s).",
                                 i, len(fonte), id_jogo, resumo.get("data"),
-                            )
-                            continue
-                        if (
-                            resumo
-                            and ultima_meta is not None
-                            and resumo.get("data") is not None
-                            and resumo["data"] < ultima_meta
-                        ):
-                            ignorados_data += 1
-                            logger.info(
-                                "[%d/%d] Jogo %s ignorado: data %s < última coletada %s (sem API).",
-                                i, len(fonte), id_jogo, resumo["data"], ultima_meta,
                             )
                             continue
 
@@ -2643,22 +2684,12 @@ def main():
                             "Última data coletada (com placar) %s / %s: %s",
                             id_camp, temporada, ultimas_datas[chave_camp] or "(nenhuma)",
                         )
-                    ultima = ultimas_datas[chave_camp]
                     resumo_pos = resumo_jogo_fotmob(conn, id_jogo)
-                    ja_coletado = resumo_pos is not None and resumo_pos.get("gols_casa") is not None
-                    if ja_coletado:
+                    if resumo_pos and resumo_pos.get("coleta_completa"):
                         ignorados_data += 1
                         logger.info(
-                            "Jogo %s ignorado: já coletado (placar em %s).",
+                            "Jogo %s ignorado: coleta completa já feita (%s).",
                             id_jogo, resumo_pos.get("data"),
-                        )
-                        continue
-                    if ultima is not None and data_jogo is not None and data_jogo < ultima:
-                        # Data antiga: não coleta. Mesmo dia da última ainda pode faltar jogo.
-                        ignorados_data += 1
-                        logger.info(
-                            "Jogo %s ignorado: data %s < última coletada %s.",
-                            id_jogo, data_jogo, ultima,
                         )
                         continue
 
@@ -2687,6 +2718,14 @@ def main():
     )
     if falhas:
         logger.warning("IDs com falha: %s", falhas)
+
+    if (inseridos > 0 or atualizados > 0) and os.environ.get("SYNC_BIGQUERY", "1").strip().lower() not in ("0", "false", "no"):
+        try:
+            import sync_postgres_to_bigquery as bq_sync
+            logger.info("Sincronizando tabelas do FotMob com o BigQuery (%s)...", bq_sync.PROJECT_ID)
+            bq_sync.sync_tables(bq_sync.FOTMOB_TABLES)
+        except Exception as exc:
+            logger.exception("Dados salvos no PostgreSQL, mas falhou a sincronização com o BigQuery: %s", exc)
 
 
 if __name__ == "__main__":

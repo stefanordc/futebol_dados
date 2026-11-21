@@ -315,10 +315,9 @@ def _clubes_do_jogo_batem(casa_a: str | None, fora_a: str | None, casa_b: str | 
 
 
 def dados_fisicos_lookup(jogo: dict) -> dict:
-    """Busca KM/sprints por data + campeonato + (casa OU fora).
+    """Busca KM/sprints na tabela dados_fisicos (Sofascore) por data + clubes.
 
-    Os dados físicos costumam vir do Sofascore em outro jogo_id; por isso a
-    busca não exige o mesmo id interno — só o cruzamento dos clubes/data.
+    Cruza nomes FotMob ↔ Sofascore; não exige o mesmo id interno de jogos.
     """
     data = jogo.get("data")
     casa = jogo.get("casa")
@@ -331,57 +330,52 @@ def dados_fisicos_lookup(jogo: dict) -> dict:
             "fora": None,
         }
 
-    # 1) Mesmo jogo_id (já gravado junto)
-    direto = fetch_all(
-        """
-        SELECT e.mando, e.distancia_percorrida, e.sprints, cl.clube, e.jogo_id
-        FROM estatisticas e
-        JOIN clubes cl ON cl.id = e.clube_id
-        WHERE e.jogo_id = %s
-          AND e.periodo = 'Completo'
-          AND (e.distancia_percorrida IS NOT NULL OR e.sprints IS NOT NULL)
-        """,
-        (jogo["id"],),
-    )
-    if len(direto) >= 1:
-        return _montar_fisicos(direto, origem="mesmo_jogo")
+    # 1) Mesmo id Sofascore, se o jogo FotMob já tiver id_sofascore amarrado
+    id_sofa = jogo.get("id_sofascore")
+    if id_sofa:
+        direto = fetch_all(
+            """
+            SELECT mando, distancia_percorrida, sprints, clube, id_jogo AS jogo_id
+            FROM dados_fisicos
+            WHERE id_jogo = %s
+              AND (distancia_percorrida IS NOT NULL OR sprints IS NOT NULL)
+            ORDER BY mando
+            """,
+            (id_sofa,),
+        )
+        if len(direto) >= 1:
+            return _montar_fisicos(direto, origem="mesmo_jogo")
 
-    # 2) Mesma data com físicos; cruza clubes por nome normalizado (FotMob ↔ Sofascore)
+    # 2) Mesma data; agrupa por id_jogo Sofascore e cruza nomes dos clubes
     candidatos = fetch_all(
         """
-        SELECT e.mando, e.distancia_percorrida, e.sprints, cl.clube, e.jogo_id,
-               ca.clube AS casa_nome, fa.clube AS fora_nome, c.nome AS campeonato
-        FROM jogos j
-        JOIN campeonatos c ON c.id = j.campeonato_id
-        JOIN clubes ca ON ca.id = j.casa_id
-        JOIN clubes fa ON fa.id = j.fora_id
-        JOIN estatisticas e ON e.jogo_id = j.id AND e.periodo = 'Completo'
-        JOIN clubes cl ON cl.id = e.clube_id
-        WHERE j.data = %s
-          AND j.id <> %s
-          AND (e.distancia_percorrida IS NOT NULL OR e.sprints IS NOT NULL)
-        ORDER BY e.jogo_id, e.mando
+        SELECT id_jogo AS jogo_id, mando, distancia_percorrida, sprints, clube, campeonato
+        FROM dados_fisicos
+        WHERE data = %s
+          AND (distancia_percorrida IS NOT NULL OR sprints IS NOT NULL)
+        ORDER BY id_jogo, mando
         """,
-        (data, jogo["id"]),
+        (data,),
     )
-    rows = [
-        r
-        for r in candidatos
-        if _clubes_do_jogo_batem(casa, fora, r.get("casa_nome"), r.get("fora_nome"))
-    ]
+    por_jogo: dict = {}
+    for r in candidatos:
+        por_jogo.setdefault(r["jogo_id"], []).append(r)
 
-    if not rows:
-        return {
-            "encontrado": False,
-            "motivo": (
-                "Dados físicos não encontrados para esta data/campeonato/clubes. "
-                "Provavelmente os clubes da casa e de fora ainda não estão sincronizados "
-                "entre FotMob e Sofascore."
-            ),
-            "casa": None,
-            "fora": None,
-        }
-    return _montar_fisicos(rows, origem="cruzamento")
+    for jid, lados in por_jogo.items():
+        casa_nome = next((x.get("clube") for x in lados if x.get("mando") == "Casa"), None)
+        fora_nome = next((x.get("clube") for x in lados if x.get("mando") == "Fora"), None)
+        if _clubes_do_jogo_batem(casa, fora, casa_nome, fora_nome):
+            return _montar_fisicos(lados, origem="cruzamento")
+
+    return {
+        "encontrado": False,
+        "motivo": (
+            "Dados físicos não encontrados para esta data/clubes. "
+            "Colete o jogo no Sofascore (dados_fisicos.py) se ainda não estiver na tabela dados_fisicos."
+        ),
+        "casa": None,
+        "fora": None,
+    }
 
 
 def _montar_fisicos(rows: list[dict], origem: str) -> dict:

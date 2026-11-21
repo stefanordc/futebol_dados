@@ -1290,80 +1290,68 @@ def resolver_jogo_id(cur, jogo: dict, campeonato_id, casa_id, fora_id):
     return cur.fetchone()[0]
 
 
-def upsert_fisicos_estatisticas(cur, jogo_id, clube_id, mando, distancia, sprints):
+def upsert_dados_fisicos(cur, linha: dict):
+    """Grava KM/sprints na tabela dados_fisicos (IDs/nomes Sofascore em texto).
+
+    Não depende de clubes/campeonatos resolvidos no schema normalizado.
+    """
+    id_jogo = _to_int(linha.get("id_jogo"))
+    id_clube = _to_int(linha.get("id_clube"))
+    if id_jogo is None or id_clube is None:
+        raise ValueError(
+            f"Linha física sem id_jogo/id_clube Sofascore: jogo={linha.get('id_jogo')!r} "
+            f"clube={linha.get('id_clube')!r}"
+        )
+    clube = (linha.get("nome_clube") or linha.get("clube") or "").strip() or f"Clube {id_clube}"
     cur.execute(
         """
-        SELECT id FROM estatisticas
-        WHERE jogo_id = %s AND clube_id = %s AND periodo IS NOT DISTINCT FROM %s
+        INSERT INTO dados_fisicos (
+          id_jogo, data, temporada, id_campeonato, campeonato, pais, fase,
+          id_clube, clube, mando, distancia_percorrida, sprints
+        ) VALUES (
+          %s, %s, %s, %s, %s, %s, %s,
+          %s, %s, %s, %s, %s
+        )
+        ON CONFLICT (id_jogo, id_clube) DO UPDATE SET
+          data = EXCLUDED.data,
+          temporada = EXCLUDED.temporada,
+          id_campeonato = COALESCE(EXCLUDED.id_campeonato, dados_fisicos.id_campeonato),
+          campeonato = COALESCE(EXCLUDED.campeonato, dados_fisicos.campeonato),
+          pais = COALESCE(EXCLUDED.pais, dados_fisicos.pais),
+          fase = COALESCE(EXCLUDED.fase, dados_fisicos.fase),
+          clube = EXCLUDED.clube,
+          mando = COALESCE(EXCLUDED.mando, dados_fisicos.mando),
+          distancia_percorrida = EXCLUDED.distancia_percorrida,
+          sprints = EXCLUDED.sprints,
+          atualizado_em = now()
         """,
-        (jogo_id, clube_id, PERIODO_FISICO),
+        (
+            id_jogo,
+            linha.get("data"),
+            str(linha.get("temporada") or ""),
+            _to_int(linha.get("id_campeonato")),
+            linha.get("campeonato"),
+            linha.get("pais"),
+            linha.get("fase"),
+            id_clube,
+            clube,
+            linha.get("mando"),
+            linha.get("distancia_percorrida"),
+            linha.get("sprints"),
+        ),
     )
-    row = cur.fetchone()
-    if row:
-        cur.execute(
-            """
-            UPDATE estatisticas
-            SET mando = COALESCE(%s, mando),
-                distancia_percorrida = %s,
-                sprints = %s,
-                atualizado_em = now()
-            WHERE id = %s
-            """,
-            (mando, distancia, sprints, row[0]),
-        )
-    else:
-        cur.execute(
-            """
-            INSERT INTO estatisticas (
-              jogo_id, clube_id, mando, periodo, distancia_percorrida, sprints
-            ) VALUES (%s, %s, %s, %s, %s, %s)
-            """,
-            (jogo_id, clube_id, mando, PERIODO_FISICO, distancia, sprints),
-        )
 
 
 def salvar_fisicos_no_banco(conn, linhas: list[dict], caches=None):
-    """Persiste KM/sprints em estatisticas (período Completo), resolvendo jogo/clube Sofascore."""
+    """Persiste KM/sprints em dados_fisicos (Sofascore, sem exigir match de clube)."""
+    _ = caches  # assinatura mantida por compatibilidade com main()
     if not linhas:
         return 0
-    caches = caches or {}
-    cache_paises = caches.setdefault("paises", {})
-    cache_campeonatos = caches.setdefault("campeonatos", {})
-    cache_clubes = caches.setdefault("clubes", {})
-
-    # Agrupa as 2 linhas (casa/fora) do mesmo jogo
-    por_jogo = {}
-    for linha in linhas:
-        por_jogo.setdefault(linha["id_jogo"], []).append(linha)
-
     gravados = 0
     with conn.cursor() as cur:
-        for id_sofascore, lados in por_jogo.items():
-            amostra = lados[0]
-            pais_id = garantir_pais(cur, amostra.get("pais"), cache_paises)
-            campeonato_id = garantir_campeonato_sofascore(
-                cur, amostra.get("id_campeonato"), amostra.get("campeonato"), pais_id, cache_campeonatos,
-            )
-            mapa_clubes = {}
-            for lado in lados:
-                mapa_clubes[lado["id_clube"]] = garantir_clube_sofascore(
-                    cur, lado["id_clube"], lado.get("nome_clube"), pais_id, cache_clubes,
-                )
-            casa_ext = next((l["id_clube"] for l in lados if l.get("mando") == "Casa"), None)
-            fora_ext = next((l["id_clube"] for l in lados if l.get("mando") == "Fora"), None)
-            casa_id = mapa_clubes.get(casa_ext) if casa_ext is not None else None
-            fora_id = mapa_clubes.get(fora_ext) if fora_ext is not None else None
-            if not casa_id or not fora_id:
-                raise ValueError(f"Clubes não resolvidos para jogo Sofascore {id_sofascore}")
-
-            jogo_id = resolver_jogo_id(cur, amostra, campeonato_id, casa_id, fora_id)
-            for lado in lados:
-                clube_id = mapa_clubes[lado["id_clube"]]
-                upsert_fisicos_estatisticas(
-                    cur, jogo_id, clube_id, lado.get("mando"),
-                    lado.get("distancia_percorrida"), lado.get("sprints"),
-                )
-                gravados += 1
+        for linha in linhas:
+            upsert_dados_fisicos(cur, linha)
+            gravados += 1
     return gravados
 
 
@@ -1478,6 +1466,14 @@ def main():
             logger.warning("IDs com erro salvos em %s: %s", arquivo_falhas, falhas)
         except OSError as e:
             logger.warning("Não foi possível salvar %s (%s). IDs com erro: %s", arquivo_falhas, e, falhas)
+
+    if gravados > 0 and os.environ.get("SYNC_BIGQUERY", "1").strip().lower() not in ("0", "false", "no"):
+        try:
+            import sync_postgres_to_bigquery as bq_sync
+            logger.info("Sincronizando public.dados_fisicos com o BigQuery (%s)...", bq_sync.PROJECT_ID)
+            bq_sync.sync_tables(bq_sync.DADOS_FISICOS_TABLES)
+        except Exception as exc:
+            logger.exception("Dados salvos no PostgreSQL, mas falhou a sincronização com o BigQuery: %s", exc)
 
 
 if __name__ == "__main__":

@@ -134,29 +134,23 @@ def conexao_bd():
 
 
 def maior_data_no_banco(conn, id_campeonato, nome_campeonato, temporada):
-    """Maior data em jogos para o campeonato Sofascore + temporada."""
+    """Maior data já coletada em dados_fisicos (Sofascore) para o campeonato + temporada.
+
+    Esta coleta alimenta dados_fisicos.py — o corte incremental NÃO usa a tabela
+    jogos (FotMob), senão temporadas já no calendário voltam com 0 IDs.
+    """
+    del nome_campeonato  # mantido na assinatura por compatibilidade
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT MAX(j.data)
-            FROM jogos j
-            JOIN campeonatos c ON c.id = j.campeonato_id
-            WHERE c.id_sofascore = %s AND j.temporada = %s
+            SELECT MAX(data)
+            FROM dados_fisicos
+            WHERE id_campeonato = %s AND temporada = %s
+              AND (distancia_percorrida IS NOT NULL OR sprints IS NOT NULL)
             """,
-            (id_campeonato, str(temporada)),
+            (int(id_campeonato), str(temporada)),
         )
         valor = cur.fetchone()[0]
-        if valor is None and nome_campeonato:
-            cur.execute(
-                """
-                SELECT MAX(j.data)
-                FROM jogos j
-                JOIN campeonatos c ON c.id = j.campeonato_id
-                WHERE lower(btrim(c.nome)) = lower(btrim(%s)) AND j.temporada = %s
-                """,
-                (nome_campeonato, str(temporada)),
-            )
-            valor = cur.fetchone()[0]
     if isinstance(valor, datetime):
         return valor.date()
     return valor
@@ -384,8 +378,8 @@ def calcular_intervalo(conn, camp, ontem, de_manual, ate_manual):
         )
         return None, ontem, "banco indisponível/incompatível (varredura completa)"
     if maior is None:
-        return None, ontem, "sem jogos no banco (varredura completa)"
-    return maior + timedelta(days=1), ontem, f"maior data no banco: {maior:%d/%m/%Y}"
+        return None, ontem, "sem dados_fisicos no banco (varredura completa)"
+    return maior + timedelta(days=1), ontem, f"maior data em dados_fisicos: {maior:%d/%m/%Y}"
 
 
 def gravar_json(caminho, dados):
@@ -467,7 +461,11 @@ def main():
             try:
                 garantir_origem(driver)
                 jogos, por_status, paginas = listar_jogos_finalizados(driver, camp["id_campeonato"], camp["season_id"])
-                ids = sorted(i for i, data in jogos.items() if (de is None or data >= de) and data <= ate)
+                # Corte por data (não por rodada): antecipados/adiados entram pela data real.
+                ids = sorted(
+                    i for i, data in jogos.items()
+                    if (de is None or data >= de) and data <= ate
+                )
                 entrada["ids_jogos"] = ids
                 datas = list(jogos.values())
                 diag["diagnostico"] = {
