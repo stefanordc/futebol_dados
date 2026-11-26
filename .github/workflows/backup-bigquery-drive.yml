@@ -1,4 +1,4 @@
-name: Backup Diário BigQuery → Google Drive
+name: "Backup Diário BigQuery - Google Drive"
 
 on:
   schedule:
@@ -48,10 +48,10 @@ jobs:
       - name: Executar backup BigQuery -> Google Drive
         env:
           GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
-          BQ_PROJECT_ID: futebol-515411
-          BQ_DATASET: futebol
-          BQ_LOCATION: southamerica-east1
-          RCLONE_REMOTE: futebol_drive:
+          BQ_PROJECT_ID: "futebol-515411"
+          BQ_DATASET: "futebol"
+          BQ_LOCATION: "southamerica-east1"
+          RCLONE_REMOTE: "futebol_drive:"
         run: |
           if [ -z "$GCP_SA_KEY" ]; then
             echo "::error::Secret GCP_SA_KEY não configurado no repositório GitHub."
