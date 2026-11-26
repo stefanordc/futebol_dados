@@ -51,8 +51,15 @@ except ImportError:
     httpx = None
 
 try:
-    from google.auth.transport.requests import Request as GoogleAuthRequest
     from google.oauth2 import service_account
+    try:
+        from google.auth.transport.requests import Request as GoogleAuthRequest
+    except ImportError:
+        from google.auth.transport.urllib3 import Request as _Urllib3Request
+        import urllib3 as _urllib3
+
+        def GoogleAuthRequest():  # type: ignore[misc]
+            return _Urllib3Request(_urllib3.PoolManager())
 except ImportError:
     GoogleAuthRequest = None
     service_account = None
