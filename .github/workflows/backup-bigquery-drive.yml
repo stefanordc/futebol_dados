@@ -1,0 +1,69 @@
+name: Backup Diário BigQuery → Google Drive
+
+on:
+  schedule:
+    # 01:00 UTC = 22:00 Horário de Brasília (BRT, UTC-3) todos os dias
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: backup-bigquery-drive
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Exportar BigQuery e enviar ao Google Drive
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependências Python
+        run: python -m pip install --upgrade pip httpx google-auth
+
+      - name: Instalar rclone
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          rclone version
+
+      - name: Configurar rclone (futebol_drive)
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          if [ -z "$RCLONE_CONF" ]; then
+            echo "::error::Secret RCLONE_CONF não configurado no repositório GitHub."
+            exit 1
+          fi
+          mkdir -p "$HOME/.config/rclone"
+          printf '%s\n' "$RCLONE_CONF" > "$HOME/.config/rclone/rclone.conf"
+          chmod 600 "$HOME/.config/rclone/rclone.conf"
+
+      - name: Executar backup BigQuery -> Google Drive
+        env:
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          BQ_PROJECT_ID: futebol-515411
+          BQ_DATASET: futebol
+          BQ_LOCATION: southamerica-east1
+          RCLONE_REMOTE: futebol_drive:
+        run: |
+          if [ -z "$GCP_SA_KEY" ]; then
+            echo "::error::Secret GCP_SA_KEY não configurado no repositório GitHub."
+            exit 1
+          fi
+          python -u backup_bigquery_drive.py
+
+      - name: Salvar log da execução
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-bigquery-log
+          path: backups_logs/backup_bigquery_drive.log
+          retention-days: 7
+          if-no-files-found: ignore

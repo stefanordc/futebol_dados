@@ -1,111 +1,54 @@
 {
-    "8": {
-        "link_base": "https://www.sofascore.com/pt/football/tournament/spain/laliga/",
-        "campeonato": "Espanhol",
-        "pais": "Espanha",
-        "97268": "2026/2027"
-    },
-    
-    "23": {
-        "link_base": "https://www.sofascore.com/pt/football/tournament/italy/serie-a/",
-        "campeonato": "Italiano",
-        "pais": "Itália",
-        "95836": "2026/2027"
-    },
-
-    "17": {
-        "link_base": "https://www.sofascore.com/pt/football/tournament/england/premier-league/",
-        "campeonato": "Inglês",
-        "pais": "Inglaterra",
-        "96668": "2026/2027"
-    },
-
     "325": {
         "link_base": "https://www.sofascore.com/pt/football/tournament/brazil/brasileirao-serie-a/",
         "campeonato": "Brasileiro",
         "pais": "Brasil",
+        "divisao": 1,
         "87678": "2026"
+    },
+
+        "17": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/england/premier-league/",
+        "campeonato": "Inglês",
+        "pais": "Inglaterra",
+        "divisao": 1,
+        "96668": "2026/2027"
+    },
+
+    "8": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/spain/laliga/",
+        "campeonato": "Espanhol",
+        "pais": "Espanha",
+        "divisao": 1,
+        "97268": "2026/2027"
+    },
+
+    "23": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/italy/serie-a/",
+        "campeonato": "Italiano",
+        "pais": "Itália",
+        "divisao": 1,
+        "95836": "2026/2027"
     },
 
     "35": {
         "link_base": "https://www.sofascore.com/pt/football/tournament/germany/bundesliga/",
         "campeonato": "Alemão",
         "pais": "Alemanha",
+        "divisao": 1,
+        "6303": "2013/2014",
+        "8238": "2014/2015",
+        "10419": "2015/2016",
+        "11818": "2016/2017",
+        "13477": "2017/2018",
+        "17597": "2018/2019",
+        "23538": "2019/2020",
+        "28210": "2020/2021",
+        "37166": "2021/2022",
+        "42268": "2022/2023",
+        "52608": "2023/2024",
+        "63516": "2024/2025",
+        "77333": "2025/2026",
         "97464": "2026/2027"
-    },
-
-    "34": {
-        "link_base": "https://www.sofascore.com/pt/football/tournament/france/ligue-1/",
-        "campeonato": "Francês",
-        "pais": "França",
-        "96127": "2026/2027"
-    },
-
-    "238": {
-        "link_base": "https://www.sofascore.com/pt/football/tournament/portugal/liga-portugal-betclic/",
-        "campeonato": "Português",
-        "pais": "Portugal",
-        "97436": "2026/2027"
-    },
-
-    "37": {
-        "link_base": "https://www.sofascore.com/pt/football/tournament/netherlands/eredivisie/",
-        "campeonato": "Holandês",
-        "pais": "Holanda",
-        "96143": "2026/2027"
-    },
-
-    "20": {
-        "link_base": "https://www.sofascore.com/pt/football/tournament/norway/eliteserien/",
-        "campeonato": "Norueguês",
-        "pais": "Noruega",
-        "87809": "2026"
-    },
-
-    "38": {
-        "link_base": "https://www.sofascore.com/pt/football/tournament/belgium/pro-league/",
-        "campeonato": "Belga",
-        "pais": "Bélgica",
-        "96616": "2026/2027",
-        "77040": "2025/2026",
-        "61459": "2024/2025"
-    },
-
-    "242": {
-        "link_base": "https://www.sofascore.com/pt/football/tournament/usa/mls/",
-        "campeonato": "MLS",
-        "pais": "Estados Unidos",
-        "86668": "2026"
-    },
-
-    "11621": {
-        "link_base": "https://www.sofascore.com/pt/football/tournament/mexico/liga-mx-apertura/",
-        "campeonato": "Mexicano",
-        "pais": "México",
-        "96191": "2026/2027"
-    },
-
-    "11620": {
-        "link_base": "https://www.sofascore.com/pt/football/tournament/mexico/liga-mx-clausura/",
-        "campeonato": "Mexicano",
-        "pais": "México",
-        "87699": "2025/2026"
-    },
-
-    "39": {
-        "link_base": "https://www.sofascore.com/pt/football/tournament/denmark/superliga/",
-        "campeonato": "Dinamarquês",
-        "pais": "Dinamarca",
-        "95785": "2026/2027"
-    },
-
-    "52": {
-        "link_base": "https://www.sofascore.com/pt/football/tournament/turkey/trendyol-super-lig/",
-        "campeonato": "Turco",
-        "pais": "Turquia",
-        "98080": "2026/2027",
-        "77805": "2025/2026",
-        "63814": "2024/2025"
     }
-
 }
