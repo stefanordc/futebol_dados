@@ -1,73 +1,188 @@
-"""Web app de análise — FastAPI + frontend estático (estilo FotMob)."""
+"""ScoutMatch — Web App de Análise de Dados, Desempenho & Projeção de Jovens Talentos.
+
+Backend FastAPI conectado diretamente ao BigQuery (`futebol-515411.futebol`) com:
+  - Pré-aquecimento em segundo plano ao iniciar o servidor
+  - Cache em 2 níveis (memória + disco) para respostas instantâneas
+  - Proxy local cacheado em disco (`/api/img/{tipo}/{id}`) para escudos e fotos 100% confiáveis
+"""
 
 from __future__ import annotations
 
+import logging
+import threading
+import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+import httpx
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-import queries
-import queries_clube
-import queries_entidade
-import queries_liga
-import queries_stats
-import queries_finalizacoes_sofridas
-import queries_player_shots
-import queries_performance
-import queries_x1
-import queries_x1_analise
-import queries_x1_texto
-import queries_nostradamus
-import queries_nostradamus_aovivo
-import queries_nostradamus_ai
-import queries_estrategias
-import queries_galileu
-import queries_galileu_gameplay
-import queries_galileu_melhorias
-import queries_tecnico_avancadas
-import queries_coach_radar
-import queries_sofascore_lineups
-import queries_vinculos
-import queries_integracoes
-from ipaddress import ip_address
+import analytics_talentos
+import db
+import queries_bq
+
+logger = logging.getLogger("scoutmatch_app")
 
 DIR = Path(__file__).resolve().parent
 TEMPLATES = DIR / "templates"
 STATIC = DIR / "static"
+IMG_CACHE_DIR = DIR / ".img_cache"
+IMG_CACHE_DIR.mkdir(exist_ok=True)
 
-app = FastAPI(title="Análise de Jogos", version="1.0.0")
+_IMG_SEM = threading.Semaphore(6)
+_IMG_LOCKS_GUARD = threading.Lock()
+_IMG_LOCKS: dict[str, threading.Lock] = {}
+_IMG_HTTP = httpx.Client(
+    timeout=httpx.Timeout(12.0, connect=6.0),
+    limits=httpx.Limits(max_connections=16, max_keepalive_connections=8),
+    follow_redirects=True,
+    headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        "Referer": "https://www.sofascore.com/",
+    },
+)
+_IMG_TYPES = {"team", "player", "unique-tournament", "manager"}
+
+
+def _preaquecer_cache_bg() -> None:
+    def _run():
+        try:
+            db.run_parallel({
+                "talentos": analytics_talentos.obter_indice_talentos,
+                "ligas": queries_bq.listar_ligas,
+                "resumo": queries_bq.resumo_painel,
+                "clubes": lambda: queries_bq.listar_clubes(),
+                "jogos": lambda: queries_bq.listar_jogos(limite=100),
+            })
+            # Pré-aquecer a classificação das ligas ativas também
+            for l in queries_bq.listar_ligas()[:6]:
+                try:
+                    queries_bq.detalhe_liga(l["id_campeonato"])
+                except Exception:
+                    pass
+        except Exception as exc:
+            logger.warning("Pré-aquecimento parcial: %s", exc)
+
+    threading.Thread(target=_run, daemon=True, name="sm_warmup").start()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    _preaquecer_cache_bg()
+    yield
+    try:
+        _IMG_HTTP.close()
+    except Exception:
+        pass
+
+
+app = FastAPI(title="ScoutMatch — Talentos & Desempenho", version="2.1.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
+# =============================================================================
+# PROXY LOCAL COM CACHE EM DISCO PARA FOTOS DE ATLETAS E ESCUDOS DE CLUBES
+# =============================================================================
+
+def _img_lock(key: str) -> threading.Lock:
+    with _IMG_LOCKS_GUARD:
+        lk = _IMG_LOCKS.get(key)
+        if lk is None:
+            lk = threading.Lock()
+            _IMG_LOCKS[key] = lk
+        return lk
+
+
+@app.get("/api/img/{tipo}/{entity_id}")
+def api_imagem_proxy(tipo: str, entity_id: int):
+    if tipo not in _IMG_TYPES or entity_id <= 0:
+        raise HTTPException(status_code=400, detail="Tipo de imagem inválido")
+
+    chave = f"{tipo}_{entity_id}"
+    bin_path = IMG_CACHE_DIR / f"{chave}.bin"
+    ct_path = IMG_CACHE_DIR / f"{chave}.ct"
+    miss_path = IMG_CACHE_DIR / f"{chave}.404"
+
+    # 1. Hit rápido em disco (< 1 ms)
+    if bin_path.is_file():
+        ct = ct_path.read_text(encoding="utf-8").strip() if ct_path.is_file() else "image/webp"
+        return Response(
+            content=bin_path.read_bytes(),
+            media_type=ct,
+            headers={"Cache-Control": "public, max-age=604800, immutable"},
+        )
+    if miss_path.is_file() and (time.time() - miss_path.stat().st_mtime) < 86400:
+        raise HTTPException(status_code=404, detail="Imagem indisponível")
+
+    # 2. Single-flight por imagem + semáforo global (evita 429 da CDN do SofaScore)
+    with _img_lock(chave):
+        if bin_path.is_file():
+            ct = ct_path.read_text(encoding="utf-8").strip() if ct_path.is_file() else "image/webp"
+            return Response(
+                content=bin_path.read_bytes(),
+                media_type=ct,
+                headers={"Cache-Control": "public, max-age=604800, immutable"},
+            )
+
+        urls = (
+            f"https://img.sofascore.com/api/v1/{tipo}/{entity_id}/image",
+            f"https://api.sofascore.app/api/v1/{tipo}/{entity_id}/image",
+        )
+        ultimo_status = 0
+        for tentativa in range(3):
+            for url in urls:
+                with _IMG_SEM:
+                    try:
+                        resp = _IMG_HTTP.get(url)
+                        ultimo_status = resp.status_code
+                        ct = resp.headers.get("content-type", "image/webp").split(";")[0].strip()
+                        if resp.status_code == 200 and resp.content and ct.startswith("image/"):
+                            bin_path.write_bytes(resp.content)
+                            ct_path.write_text(ct, encoding="utf-8")
+                            miss_path.unlink(missing_ok=True)
+                            return Response(
+                                content=resp.content,
+                                media_type=ct,
+                                headers={"Cache-Control": "public, max-age=604800, immutable"},
+                            )
+                        if resp.status_code == 404:
+                            break
+                    except httpx.HTTPError:
+                        ultimo_status = 0
+            if ultimo_status == 404:
+                miss_path.write_text("404", encoding="utf-8")
+                raise HTTPException(status_code=404, detail="Imagem não cadastrada na origem")
+            time.sleep(0.35 * (tentativa + 1))
+
+    raise HTTPException(status_code=404, detail="Imagem temporariamente indisponível")
+
+
+# =============================================================================
+# PÁGINAS HTML
+# =============================================================================
+
 @app.get("/")
-def home():
+def pagina_talentos():
     return FileResponse(TEMPLATES / "index.html")
 
 
-class SofaScoreLineupLink(BaseModel):
-    link: str
+@app.get("/jogador/{jogador_id}")
+def pagina_jogador(jogador_id: int):
+    return FileResponse(TEMPLATES / "jogador.html")
 
 
-@app.get("/api/jogo/{jogo_id}/sofascore-escalacao")
-def api_sofascore_escalacao(jogo_id: int):
-    result = queries_sofascore_lineups.resolve_match_id(jogo_id)
-    if result["fonte"] == "not_found":
-        raise HTTPException(status_code=404, detail="Jogo não encontrado")
-    return result
+@app.get("/comparar")
+def pagina_comparar():
+    return FileResponse(TEMPLATES / "comparar.html")
 
 
-@app.post("/api/jogo/{jogo_id}/sofascore-escalacao")
-def api_vincular_sofascore_escalacao(
-    jogo_id: int, payload: SofaScoreLineupLink, request: Request
-):
-    _integracoes_somente_local(request)
-    try:
-        return queries_sofascore_lineups.set_match_id(jogo_id, payload.link)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+@app.get("/jogos")
+def pagina_jogos():
+    return FileResponse(TEMPLATES / "jogos.html")
 
 
 @app.get("/jogo/{jogo_id}")
@@ -75,14 +190,14 @@ def pagina_jogo(jogo_id: int):
     return FileResponse(TEMPLATES / "match.html")
 
 
+@app.get("/campeonatos")
+def pagina_campeonatos():
+    return FileResponse(TEMPLATES / "campeonatos.html")
+
+
 @app.get("/liga/{campeonato_id}")
 def pagina_liga(campeonato_id: int):
     return FileResponse(TEMPLATES / "league.html")
-
-
-@app.get("/estatisticas")
-def pagina_estatisticas():
-    return FileResponse(TEMPLATES / "stats.html")
 
 
 @app.get("/clubes")
@@ -90,883 +205,189 @@ def pagina_clubes():
     return FileResponse(TEMPLATES / "clubes.html")
 
 
-@app.get("/jogadores")
-@app.get("/tecnicos")
-@app.get("/arbitros")
-def pagina_diretorio():
-    return FileResponse(TEMPLATES / "directory.html")
-
-
-@app.get("/apostas")
-def pagina_apostas():
-    return RedirectResponse(url="/apostas/x1",status_code=307)
-
-
-def _integracoes_somente_local(request: Request):
-    # Admin: endpoints sem autenticação, disponíveis somente no loopback.
-    host = request.client.host if request.client else ""
-    try:
-        if not ip_address(host).is_loopback:
-            raise HTTPException(status_code=403,detail="Administração disponível apenas no localhost.")
-    except ValueError:
-        raise HTTPException(status_code=403,detail="Administração disponível apenas no localhost.")
-
-
-@app.get("/vincular-clubes")
-def pagina_vincular_clubes(request: Request):
-    _integracoes_somente_local(request)
-    return FileResponse(TEMPLATES / "vincular_clubes.html")
-
-
-@app.get("/apostas/nostradamus/conectar-api")
-def pagina_conectar_api(request: Request):
-    _integracoes_somente_local(request)
-    return FileResponse(TEMPLATES / "api_connect.html")
-
-
-@app.get("/api/integracoes/vinculos")
-def api_integracoes_vinculos(request: Request, fonte: str = "fisicos"):
-    _integracoes_somente_local(request)
-    try:
-        return queries_vinculos.listar(fonte)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.post("/api/integracoes/vinculos")
-def api_integracoes_vincular(request: Request, payload: dict):
-    _integracoes_somente_local(request)
-    try:
-        return queries_vinculos.vincular(payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=409,detail=str(exc)) from exc
-
-
-@app.get("/api/integracoes/odds/chave")
-def api_integracoes_chave_status(request: Request, base: str):
-    _integracoes_somente_local(request)
-    try:
-        return queries_integracoes.status_chave(base)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.delete("/api/integracoes/odds/chave")
-def api_integracoes_chave_excluir(request: Request, base: str):
-    _integracoes_somente_local(request)
-    try:
-        return queries_integracoes.excluir_chave(base)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.post("/api/integracoes/odds/preview")
-def api_integracoes_odds_preview(request: Request, payload: dict):
-    _integracoes_somente_local(request)
-    try:
-        return queries_integracoes.preview(payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.post("/api/integracoes/odds/clubes")
-def api_integracoes_odds_clubes(request: Request, payload: dict):
-    _integracoes_somente_local(request)
-    try:
-        return queries_integracoes.revisar_clubes(payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.post("/api/integracoes/odds/importar")
-def api_integracoes_odds_importar(request: Request, payload: dict):
-    _integracoes_somente_local(request)
-    try:
-        return queries_integracoes.importar(payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.get("/api/integracoes/odds/importacoes")
-def api_integracoes_odds_importacoes(request: Request):
-    _integracoes_somente_local(request)
-    return queries_integracoes.ultimas()
-
-
-@app.get("/apostas/nostradamus")
-def pagina_nostradamus():
-    return FileResponse(TEMPLATES / "nostradamus.html")
-
-
-@app.get("/api/apostas/nostradamus/metadata")
-def nostradamus_metadata():
-    return {
-       "metricas":queries_nostradamus.METRICAS,
-       "comparadores":queries_nostradamus.COMPARADORES,
-       "objetivos":queries_nostradamus.MERCADOS,
-       "mercados_odd":queries_nostradamus.ODD_FILTER_MARKETS,
-       "ligas":queries_nostradamus.ligas_disponiveis(),
-       "clubes":queries_nostradamus.clubes_disponiveis(),
-    }
-
-
-@app.post("/api/apostas/nostradamus/testar")
-def nostradamus_testar(payload: dict):
-    try:
-        return queries_nostradamus.testar(payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.post("/api/apostas/nostradamus/ao-vivo/testar")
-def nostradamus_ao_vivo_testar(payload: dict):
-    try:
-        return queries_nostradamus_aovivo.simular(payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.get("/api/apostas/nostradamus/ao-vivo/estrategias")
-def nostradamus_ao_vivo_estrategias_listar():
-    return queries_nostradamus_aovivo.listar_cenarios()
-
-
-@app.post("/api/apostas/nostradamus/ao-vivo/estrategias")
-def nostradamus_ao_vivo_estrategias_criar(payload: dict):
-    try:
-        return queries_nostradamus_aovivo.criar_cenario(payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.patch("/api/apostas/nostradamus/ao-vivo/estrategias/{cenario_id}")
-def nostradamus_ao_vivo_estrategias_editar(cenario_id: int,payload: dict):
-    try:
-        return queries_nostradamus_aovivo.editar_cenario(cenario_id,payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=409,detail=str(exc)) from exc
-
-
-@app.delete("/api/apostas/nostradamus/ao-vivo/estrategias/{cenario_id}")
-def nostradamus_ao_vivo_estrategias_excluir(cenario_id: int,payload: dict):
-    try:
-        return queries_nostradamus_aovivo.excluir_cenario(cenario_id,payload.get("versao"))
-    except ValueError as exc:
-        raise HTTPException(status_code=409,detail=str(exc)) from exc
-
-
-@app.post("/api/apostas/nostradamus/ao-vivo/otimizar")
-def nostradamus_ao_vivo_otimizar(payload: dict):
-    try:
-        return queries_nostradamus_aovivo.analisar(payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.post("/api/apostas/nostradamus/otimizar")
-def nostradamus_otimizar(payload: dict):
-    try:
-        return queries_nostradamus_ai.analisar(payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.get("/apostas/galileu")
-def pagina_galileu():
-    return FileResponse(TEMPLATES / "galileu.html")
-
-
-@app.get("/apostas/galileu/relatorio")
-def pagina_galileu_relatorio():
-    return FileResponse(TEMPLATES / "galileu_report.html")
-
-
-
-# Galileu Gameplay: sessão privada por navegador, com cookie HttpOnly.
-# Rotas antigas de sinais/relatório seguem disponíveis para compatibilidade.
-@app.get("/apostas/galileu/relatorios")
-def pagina_galileu_relatorios():
-    return FileResponse(TEMPLATES / "galileu_financeiro.html")
-
-
-@app.get("/api/apostas/galileu/gameplay/relatorios")
-def galileu_gameplay_relatorios(request: Request):
-    return queries_galileu_gameplay.relatorios(
-        request.cookies.get(queries_galileu_gameplay.COOKIE)
-    )
-
-
-@app.get("/api/apostas/galileu/gameplay/estado")
-def galileu_gameplay_estado(request: Request):
-    return queries_galileu_gameplay.estado(
-        request.cookies.get(queries_galileu_gameplay.COOKIE)
-    )
-
-
-@app.post("/api/apostas/galileu/gameplay/iniciar")
-def galileu_gameplay_iniciar(payload: dict,request: Request,response: Response):
-    try:
-        token=queries_galileu_gameplay.iniciar(
-            request.cookies.get(queries_galileu_gameplay.COOKIE),payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-    response.set_cookie(
-        queries_galileu_gameplay.COOKIE,token,
-        max_age=60*60*24*365,httponly=True,samesite="strict",
-        secure=request.url.scheme=="https",path="/"
-    )
-    return {"mensagem":"Gameplay iniciado. Seu progresso fica salvo no Supabase."}
-
-
-@app.post("/api/apostas/galileu/gameplay/entrada")
-def galileu_gameplay_entrada(payload: dict,request: Request):
-    try:
-        return queries_galileu_gameplay.registrar(
-            request.cookies.get(queries_galileu_gameplay.COOKIE),payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.post("/api/apostas/galileu/gameplay/retirar-metodo")
-def galileu_gameplay_retirar_metodo(payload: dict,request: Request):
-    try:
-        return queries_galileu_gameplay.retirar_metodo(
-            request.cookies.get(queries_galileu_gameplay.COOKIE),payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.post("/api/apostas/galileu/gameplay/entradas-metodos")
-def galileu_gameplay_entradas_metodos(payload: dict,request: Request):
-    try:
-        return queries_galileu_gameplay.registrar_metodos_em_lote(
-            request.cookies.get(queries_galileu_gameplay.COOKIE),payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.post("/api/apostas/galileu/gameplay/finalizar-jogo")
-def galileu_gameplay_finalizar_jogo(payload: dict,request: Request):
-    try:
-        return queries_galileu_gameplay.finalizar_jogo(
-            request.cookies.get(queries_galileu_gameplay.COOKIE),payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.post("/api/apostas/galileu/gameplay/finalizar")
-def galileu_gameplay_finalizar(request: Request):
-    try:
-        return queries_galileu_gameplay.finalizar(
-            request.cookies.get(queries_galileu_gameplay.COOKIE))
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.post("/api/apostas/galileu/gameplay/melhorias/{metodo_id}/sugerir")
-def galileu_gameplay_melhorias_sugerir(metodo_id: int,request: Request):
-    try:
-        return queries_galileu_melhorias.sugerir(
-            request.cookies.get(queries_galileu_gameplay.COOKIE),metodo_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.post("/api/apostas/galileu/gameplay/melhorias/{metodo_id}/salvar")
-def galileu_gameplay_melhorias_salvar(metodo_id: int,payload: dict,request: Request):
-    try:
-        return queries_galileu_melhorias.salvar(
-            request.cookies.get(queries_galileu_gameplay.COOKIE),
-            metodo_id,payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.post("/api/apostas/galileu/gameplay/fechar-mes")
-def galileu_gameplay_fechar_mes(payload: dict,request: Request):
-    try:
-        return queries_galileu_gameplay.fechar_mes(
-            request.cookies.get(queries_galileu_gameplay.COOKIE),payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.post("/api/apostas/galileu/gameplay/proxima")
-def galileu_gameplay_proxima(request: Request):
-    try:
-        return queries_galileu_gameplay.proxima(
-            request.cookies.get(queries_galileu_gameplay.COOKIE))
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.post("/api/apostas/galileu/gameplay/reajustar")
-def galileu_gameplay_reajustar(payload: dict,request: Request):
-    try:
-        return queries_galileu_gameplay.reajustar(
-            request.cookies.get(queries_galileu_gameplay.COOKIE),payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.delete("/api/apostas/galileu/gameplay/reiniciar")
-def galileu_gameplay_reiniciar(request: Request,response: Response):
-    result=queries_galileu_gameplay.reiniciar(
-        request.cookies.get(queries_galileu_gameplay.COOKIE))
-    response.delete_cookie(queries_galileu_gameplay.COOKIE,path="/",samesite="strict")
-    return result
-
-
-@app.post("/api/apostas/galileu/sinais")
-def api_galileu_sinais(payload: dict):
-    try:
-        return queries_galileu.sinais(payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.post("/api/apostas/galileu/confirmar")
-def api_galileu_confirmar(payload: dict):
-    try:
-        return queries_galileu.confirmar(payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.get("/api/apostas/galileu/relatorio")
-def api_galileu_relatorio():
-    return queries_galileu.relatorio()
-
-
-@app.get("/api/apostas/nostradamus/estrategias")
-def nostradamus_estrategias_listar():
-    return queries_estrategias.listar()
-
-
-@app.post("/api/apostas/nostradamus/estrategias")
-def nostradamus_estrategias_criar(payload: dict):
-    try:
-        return queries_estrategias.criar(payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.patch("/api/apostas/nostradamus/estrategias/{estrategia_id}")
-def nostradamus_estrategias_editar(estrategia_id: int,payload: dict):
-    try:
-        return queries_estrategias.editar(estrategia_id,payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=409,detail=str(exc)) from exc
-
-
-@app.delete("/api/apostas/nostradamus/estrategias/{estrategia_id}")
-def nostradamus_estrategias_excluir(estrategia_id: int,payload: dict):
-    try:
-        return queries_estrategias.excluir(estrategia_id,payload.get("versao"))
-    except ValueError as exc:
-        raise HTTPException(status_code=409,detail=str(exc)) from exc
-
-
-@app.post("/api/apostas/nostradamus/estrategias/importar")
-def nostradamus_estrategias_importar(payload: dict):
-    try:
-        return queries_estrategias.importar(payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc)) from exc
-
-
-@app.get("/apostas/x1")
-def pagina_apostas_x1():
-    return FileResponse(TEMPLATES / "bets_x1.html")
-
-
-@app.post("/api/apostas/x1/favoritometro/texto")
-def api_favoritometro_texto(fatos: dict):
-    # IA opcional: a chave de acesso permanece exclusivamente no servidor.
-    try:
-        return {"texto": queries_x1_texto.gerar_texto(fatos)}
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        status = 503 if "Configure OPENAI_API_KEY" in str(exc) else 502
-        raise HTTPException(status_code=status, detail=str(exc)) from exc
-
-
-@app.get("/api/apostas/x1/analise")
-def api_apostas_x1_analise(
-    campeonato_id: int = Query(..., ge=1),
-    mandante_id: int = Query(..., ge=1),
-    visitante_id: int = Query(..., ge=1),
-    temporada: str = Query(..., min_length=1),
-    jogos: str = Query("20", pattern="^(5|10|20|temporada)$"),
-):
-    try:
-        return queries_x1_analise.analisar(
-            campeonato_id, temporada, mandante_id, visitante_id, jogos
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-@app.get("/api/apostas/x1")
-def api_apostas_x1(
-    campeonato_id: int = Query(..., ge=1),
-    mandante_id: int = Query(..., ge=1),
-    visitante_id: int = Query(..., ge=1),
-    temporada: str | None = None,
-):
-    try:
-        return queries_x1.avaliar(campeonato_id, mandante_id, visitante_id, temporada)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
 @app.get("/clube/{clube_id}")
 def pagina_clube(clube_id: int):
     return FileResponse(TEMPLATES / "club.html")
 
 
-@app.get("/jogador/{jogador_id}")
-def pagina_jogador(jogador_id: int):
-    return FileResponse(TEMPLATES / "entity.html")
+@app.get("/estatisticas")
+def pagina_estatisticas():
+    return FileResponse(TEMPLATES / "stats.html")
 
 
-@app.get("/tecnico/{tecnico_id}")
-def pagina_tecnico(tecnico_id: int):
-    return FileResponse(TEMPLATES / "entity.html")
+@app.get("/jogadores")
+def redir_jogadores():
+    return RedirectResponse(url="/", status_code=307)
 
 
-@app.get("/arbitro/{arbitro_id}")
-def pagina_arbitro(arbitro_id: int):
-    return FileResponse(TEMPLATES / "entity.html")
+# =============================================================================
+# ENDPOINTS API JSON (100% BIGQUERY)
+# =============================================================================
+
+@app.post("/api/cache/limpar")
+def api_limpar_cache():
+    removidos = db.clear_cache()
+    _preaquecer_cache_bg()
+    return {"ok": True, "entradas_removidas": removidos}
 
 
-@app.get("/api/clubes/meta")
-def api_clubes_meta(
-    pais: str | None = None,
+@app.get("/api/talentos")
+def api_talentos(
+    idade_max: float | None = Query(23.0, ge=15.0, le=45.0),
+    todas_idades: bool = Query(False),
+    posicao: str | None = None,
     campeonato_id: int | None = None,
     temporada: str | None = None,
+    nacionalidade: str | None = None,
+    min_minutos: int = Query(180, ge=0, le=5000),
+    busca: str | None = None,
+    ordenar: str = "potencial",
+    ordem: str = "desc",
+    limite: int = Query(120, ge=10, le=500),
 ):
-    paises = queries_stats.paises_com_dados()
-    ligas = queries_stats.ligas_filtro(pais)
-    if campeonato_id and not any(l["id"] == campeonato_id for l in ligas):
-        campeonato_id = None
-    temps = queries_stats.temporadas_filtro(campeonato_id, pais)
-    temp = temporada if temporada in temps else (temps[0] if temps else None)
-    clubes = (
-        queries_stats.clubes_filtro(
-            campeonato_id=campeonato_id, temporada=temp, pais=pais
-        )
-        if temp
-        else []
+    return queries_bq.listar_talentos(
+        idade_max=None if todas_idades else idade_max,
+        posicao=posicao or None,
+        campeonato_id=campeonato_id,
+        temporada=temporada or None,
+        nacionalidade=nacionalidade or None,
+        min_minutos=min_minutos,
+        busca=busca,
+        ordenar=ordenar,
+        ordem=ordem,
+        limite=limite,
     )
-    return {
-        "paises": paises,
-        "pais": pais,
-        "ligas": ligas,
-        "campeonato_id": campeonato_id,
-        "temporadas": temps,
-        "temporada": temp,
-        "clubes": clubes,
-    }
+
+
+@app.get("/api/atletas/buscar")
+def api_buscar_atletas(q: str = "", limite: int = Query(20, ge=1, le=50)):
+    return {"itens": queries_bq.buscar_atletas_rapido(q, limite=limite)}
+
+
+class RenomearPayload(BaseModel):
+    nome: str
+
+
+@app.patch("/api/jogador/{jogador_id}/nome")
+def api_renomear_jogador(jogador_id: int, payload: RenomearPayload):
+    nome = (payload.nome or "").strip()
+    if len(nome) < 2 or len(nome) > 120:
+        raise HTTPException(status_code=422, detail="Informe um nome entre 2 e 120 caracteres.")
+    try:
+        res = db.get_client().renomear_jogador(jogador_id, nome)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not res:
+        raise HTTPException(status_code=404, detail="Atleta não encontrado no BigQuery.")
+    db.clear_cache()
+    _preaquecer_cache_bg()
+    return {"ok": True, "id_jogador": jogador_id, "nome": res["nome_jogador"]}
+
+
+@app.patch("/api/clube/{clube_id}/nome")
+def api_renomear_clube(clube_id: int, payload: RenomearPayload):
+    nome = (payload.nome or "").strip()
+    if len(nome) < 2 or len(nome) > 120:
+        raise HTTPException(status_code=422, detail="Informe um nome entre 2 e 120 caracteres.")
+    try:
+        res = db.get_client().renomear_clube(clube_id, nome)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not res:
+        raise HTTPException(status_code=404, detail="Clube não encontrado no BigQuery.")
+    db.clear_cache()
+    _preaquecer_cache_bg()
+    return {"ok": True, "id_clube": clube_id, "nome": res["clube"]}
+
+
+@app.get("/api/jogador/{jogador_id}")
+def api_jogador(jogador_id: int, temporada: str | None = None):
+    dados = queries_bq.detalhe_jogador(jogador_id, temporada=temporada or None)
+    if not dados:
+        raise HTTPException(status_code=404, detail="Atleta não encontrado no BigQuery")
+    return dados
+
+
+@app.get("/api/comparar")
+def api_comparar(a: int = Query(..., ge=1), b: int = Query(..., ge=1)):
+    dados = queries_bq.comparar_jogadores(a, b)
+    if not dados:
+        raise HTTPException(status_code=404, detail="Um ou ambos os atletas não foram encontrados")
+    return dados
 
 
 @app.get("/api/ligas")
 def api_ligas():
-    return {"ligas": queries.listar_ligas()}
-
-
-@app.get("/api/jogos")
-def api_jogos(
-    limite: int = Query(40, ge=1, le=200),
-    campeonato_id: int | None = None,
-):
-    jogos = queries.ultimos_jogos(limite=limite, campeonato_id=campeonato_id)
-    grupos = []
-    mapa = {}
-    for j in jogos:
-        key = j["campeonato_id"]
-        if key not in mapa:
-            mapa[key] = {
-                "campeonato_id": key,
-                "campeonato": j.get("campeonato"),
-                "pais": j.get("pais"),
-                "logo": j.get("campeonato_logo"),
-                "jogos": [],
-            }
-            grupos.append(mapa[key])
-        mapa[key]["jogos"].append(j)
-    return {"grupos": grupos, "total": len(jogos)}
-
-
-@app.get("/api/jogo/{jogo_id}")
-def api_jogo(jogo_id: int):
-    detalhe = queries.detalhe_jogo(jogo_id)
-    if not detalhe:
-        raise HTTPException(status_code=404, detail="Jogo não encontrado")
-    return detalhe
+    return {"ligas": queries_bq.listar_ligas()}
 
 
 @app.get("/api/liga/{campeonato_id}")
 def api_liga(campeonato_id: int, temporada: str | None = None):
-    dados = queries_liga.detalhe_liga(campeonato_id, temporada)
+    dados = queries_bq.detalhe_liga(campeonato_id, temporada=temporada or None)
     if not dados:
-        raise HTTPException(status_code=404, detail="Liga não encontrada")
+        raise HTTPException(status_code=404, detail="Campeonato não encontrado")
     return dados
 
 
-@app.get("/api/stats/meta")
-def api_stats_meta(
+@app.get("/api/jogos")
+def api_jogos(
     campeonato_id: int | None = None,
     temporada: str | None = None,
-    pais: str | None = None,
-    clube_id: int | None = None,
+    busca: str | None = None,
+    limite: int = Query(80, ge=1, le=300),
 ):
-    paises = queries_stats.paises_com_dados()
-    temps = queries_stats.temporadas_filtro(campeonato_id, pais, clube_id)
-    temp = temporada if temporada in temps else (temps[0] if temps else None)
-    ligas = queries_stats.ligas_filtro(pais, clube_id=clube_id, temporada=temp)
-    if campeonato_id and not any(l["id"] == campeonato_id for l in ligas):
-        campeonato_id = None
-        temps = queries_stats.temporadas_filtro(None, pais, clube_id)
-        temp = temporada if temporada in temps else (temps[0] if temps else None)
-        ligas = queries_stats.ligas_filtro(pais, clube_id=clube_id, temporada=temp)
-    clubes = (
-        queries_stats.clubes_filtro(
-            campeonato_id=campeonato_id, temporada=temp, pais=pais
-        )
-        if temp
-        else []
-    )
-    if clube_id and not any(c["id"] == clube_id for c in clubes):
-        clube_id = None
-    return {
-        "paises": paises,
-        "pais": pais,
-        "ligas": ligas,
-        "campeonato_id": campeonato_id,
-        "temporadas": temps,
-        "temporada": temp,
-        "clubes": clubes,
-        "clube_id": clube_id,
-        "grupos": queries_stats.GRUPOS_LABELS,
-    }
-
-
-@app.get("/api/stats/coletivas")
-def api_stats_coletivas(
-    campeonato_id: int | None = None,
-    pais: str | None = None,
-    temporada: str | None = None,
-    grupo: str = "ataque",
-    clubes: str | None = None,
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=5, le=100),
-    ordenar: str | None = None,
-    ordem: str = "desc",
-    clube_id: int | None = None,
-    mando: str | None = None,
-):
-    if grupo == "finalizacoes":
-        return queries_stats.finalizacoes_clubes(
-            temporada=temporada,
-            campeonato_id=campeonato_id,
-            pais=pais,
-            ordenar=ordenar,
-            ordem=ordem,
-            page=page,
-            page_size=page_size,
-            clube_id=clube_id,
-            mando=mando,
-        )
-    ids = None
-    if clubes:
-        ids = []
-        for p in clubes.split(","):
-            p = p.strip()
-            if p.isdigit():
-                ids.append(int(p))
-        ids = ids[:5]
-        if not ids:
-            raise HTTPException(status_code=400, detail="Selecione ao menos 1 clube")
-    return queries_stats.coletivas_tabela(
+    return queries_bq.listar_jogos(
         campeonato_id=campeonato_id,
-        pais=pais,
-        temporada=temporada,
-        grupo=grupo,
-        clube_ids=ids,
-        page=page,
-        page_size=page_size,
-        ordenar=ordenar,
-        ordem=ordem,
-        mando=mando,
-        clube_id=clube_id,
-    )
-
-
-@app.get("/api/stats/finalizacoes")
-def api_stats_finalizacoes(
-    escopo: str = Query("jogador", pattern="^(clube|jogador|mapa)$"),
-    temporada: str | None = None,
-    campeonato_id: int | None = None,
-    pais: str | None = None,
-    ordenar: str | None = None,
-    ordem: str = "desc",
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=5, le=100),
-    limite: int = Query(50, ge=5, le=200),
-    clube_id: int | None = None,
-    jogador_id: int | None = None,
-    mando: str | None = None,
-):
-    if escopo == "clube":
-        return queries_stats.finalizacoes_clubes(
-            temporada=temporada,
-            campeonato_id=campeonato_id,
-            pais=pais,
-            ordenar=ordenar,
-            ordem=ordem,
-            page=page,
-            page_size=page_size,
-            clube_id=clube_id,
-            mando=mando,
-        )
-    if escopo == "mapa":
-        return {
-            "mapa": queries_stats.finalizacoes_mapa(
-                temporada=temporada,
-                campeonato_id=campeonato_id,
-                pais=pais,
-                clube_id=clube_id,
-                jogador_id=jogador_id,
-                mando=mando,
-            )
-        }
-    return queries_stats.finalizacoes_jogadores(
-        temporada=temporada,
-        campeonato_id=campeonato_id,
-        pais=pais,
-        ordenar=ordenar,
-        ordem=ordem,
+        temporada=temporada or None,
+        busca=busca,
         limite=limite,
-        jogador_id=jogador_id,
-        clube_id=clube_id,
-        mando=mando,
     )
 
 
-@app.get("/api/stats/finalizacoes-sofridas")
-def api_stats_finalizacoes_sofridas(
-    escopo: str = Query("clube", pattern="^(clube|mapa)$"),
-    temporada: str | None = None,
+@app.get("/api/jogo/{jogo_id}")
+def api_jogo(jogo_id: int):
+    dados = queries_bq.detalhe_jogo(jogo_id)
+    if not dados:
+        raise HTTPException(status_code=404, detail="Partida não encontrada")
+    return dados
+
+
+@app.get("/api/clubes")
+def api_clubes(
     campeonato_id: int | None = None,
+    temporada: str | None = None,
     pais: str | None = None,
-    mando: str = "todos",
-    clube_id: int | None = None,
-    mapa_clube_id: int | None = None,
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=5, le=100),
-    ordenar: str = "gols",
-    ordem: str = "desc",
+    busca: str | None = None,
 ):
-    if escopo == "mapa" and not clube_id:
-        return {"mapa": []}
-    return queries_finalizacoes_sofridas.consultar(
-        escopo=escopo, temporada=temporada, campeonato_id=campeonato_id,
-        pais=pais, mando=mando, clube_id=clube_id,
-        mapa_clube_id=mapa_clube_id, page=page, page_size=page_size,
-        ordenar=ordenar, ordem=ordem,
+    return queries_bq.listar_clubes(
+        campeonato_id=campeonato_id,
+        temporada=temporada or None,
+        pais=pais or None,
+        busca=busca,
     )
-
-
-@app.get("/api/stats/individuais")
-def api_stats_individuais(
-    temporada: str | None = None,
-    campeonato_id: int | None = None,
-    pais: str | None = None,
-    metrica: str = "gols",
-    limite: int = Query(50, ge=5, le=200),
-    posicao: str | None = None,
-    clube_id: int | None = None,
-    nacionalidade: str | None = None,
-    ordenar: str | None = None,
-    ordem: str = "desc",
-    mando: str | None = None,
-):
-    return {
-        "itens": queries_stats.individuais_ranking(
-            temporada=temporada,
-            campeonato_id=campeonato_id,
-            pais=pais,
-            metrica=metrica,
-            limite=limite,
-            posicao=posicao,
-            clube_id=clube_id,
-            nacionalidade=nacionalidade,
-            ordenar=ordenar,
-            ordem=ordem,
-            mando=mando,
-        ),
-        "filtros": queries_stats.individuais_filtros(temporada, campeonato_id, pais),
-    }
-
-
-@app.get("/api/stats/tecnicos")
-def api_stats_tecnicos(
-    temporada: str | None = None,
-    campeonato_id: int | None = None,
-    pais: str | None = None,
-    ordenar: str | None = None,
-    ordem: str = "desc",
-    mando: str | None = None,
-):
-    return {
-        "itens": queries_stats.tecnicos_ranking(
-            temporada=temporada,
-            campeonato_id=campeonato_id,
-            pais=pais,
-            ordenar=ordenar,
-            ordem=ordem,
-            mando=mando,
-        )
-    }
-
-
-@app.get("/api/stats/arbitros")
-def api_stats_arbitros(
-    temporada: str | None = None,
-    campeonato_id: int | None = None,
-    pais: str | None = None,
-    ordenar: str | None = None,
-    ordem: str = "desc",
-):
-    return {
-        "itens": queries_stats.arbitros_ranking(
-            temporada=temporada,
-            campeonato_id=campeonato_id,
-            pais=pais,
-            ordenar=ordenar,
-            ordem=ordem,
-        )
-    }
-
-
-class EntidadePatch(BaseModel):
-    nome: str | None = None
-    foto: str | None = None
 
 
 @app.get("/api/clube/{clube_id}")
-def api_clube(
-    clube_id: int,
-    temporada: str | None = None,
-    aba: str = "geral",
-    comparar_id: int | None = None,
-    grupo: str = "ataque",
-    campeonato_id: int | None = None,
-    mando: str | None = None,
-):
-    dados = queries_clube.detalhe_clube(
-        clube_id,
-        temporada=temporada,
-        aba=aba,
-        comparar_id=comparar_id,
-        grupo=grupo,
-        campeonato_id=campeonato_id,
-        mando=mando,
-    )
+def api_clube(clube_id: int, temporada: str | None = None):
+    dados = queries_bq.detalhe_clube(clube_id, temporada=temporada or None)
     if not dados:
         raise HTTPException(status_code=404, detail="Clube não encontrado")
     return dados
 
 
-@app.get("/api/clube/{clube_id}/fundamentos")
-def api_clube_fundamentos(
-    clube_id: int, temporada: str,
-    campeonato_id: int | None = None, mando: str = "todos",
+@app.get("/api/stats/tecnicos")
+def api_stats_tecnicos(
+    campeonato_id: int | None = None,
+    temporada: str | None = None,
 ):
-    return queries_performance.fundamentos_clube(
-        clube_id, temporada, campeonato_id=campeonato_id, mando=mando
-    )
-
-
-@app.get("/api/jogador/{jogador_id}/finalizacoes")
-def api_jogador_finalizacoes(jogador_id: int, temporada: str | None = None):
-    resultado = queries_player_shots.consultar(jogador_id, temporada=temporada)
-    if resultado is None:
-        raise HTTPException(status_code=404, detail="Jogador não encontrado")
-    return resultado
-
-
-@app.get("/api/jogador/{jogador_id}")
-def api_jogador(jogador_id: int, temporada: str | None = None):
-    dados = queries_entidade.detalhe_jogador(jogador_id, temporada=temporada)
-    if not dados:
-        raise HTTPException(status_code=404, detail="Jogador não encontrado")
-    return dados
-
-
-@app.get("/api/tecnico/{tecnico_id}/radar")
-def api_tecnico_radar(
-    tecnico_id: int,
-    temporada: str = Query(..., min_length=1),
-    campeonato_id: int | None = Query(None, gt=0),
-    clube_id: int | None = Query(None, gt=0),
-):
-    try:
-        return queries_coach_radar.radar_tecnico(
-            tecnico_id, temporada, campeonato_id=campeonato_id, clube_id=clube_id
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-@app.get("/api/tecnico/{tecnico_id}/estatisticas-avancadas")
-def api_tecnico_estatisticas_avancadas(
-    tecnico_id: int,
-    temporada: str = Query(..., min_length=1),
-):
-    return queries_tecnico_avancadas.estatisticas_tecnico(tecnico_id, temporada)
-
-
-@app.get("/api/tecnico/{tecnico_id}")
-def api_tecnico(tecnico_id: int, temporada: str | None = None):
-    dados = queries_entidade.detalhe_tecnico(tecnico_id, temporada=temporada)
-    if not dados:
-        raise HTTPException(status_code=404, detail="Técnico não encontrado")
-    return dados
-
-
-@app.get("/api/arbitro/{arbitro_id}")
-def api_arbitro(arbitro_id: int, temporada: str | None = None):
-    dados = queries_entidade.detalhe_arbitro(arbitro_id, temporada=temporada)
-    if not dados:
-        raise HTTPException(status_code=404, detail="Árbitro não encontrado")
-    return dados
-
-
-@app.patch("/api/entidade/{tipo}/{entidade_id}")
-def api_patch_entidade(tipo: str, entidade_id: int, body: EntidadePatch):
-    if tipo not in ("clube", "jogador", "tecnico", "arbitro"):
-        raise HTTPException(status_code=400, detail="Tipo inválido")
-    if body.nome is None and body.foto is None:
-        raise HTTPException(status_code=400, detail="Informe nome ou foto")
-    try:
-        ok = queries_entidade.atualizar_entidade(
-            tipo, entidade_id, nome=body.nome, foto=body.foto
-        )
-    except queries_entidade.EntidadeEditError as e:
-        raise HTTPException(status_code=e.status, detail=e.message) from e
-    if not ok:
-        raise HTTPException(status_code=404, detail="Entidade não encontrada")
-    return {"ok": True}
+    return {"itens": queries_bq.stats_tecnicos(campeonato_id=campeonato_id, temporada=temporada or None)}
 
 
 @app.middleware("http")
 async def cache_static(request, call_next):
     response = await call_next(request)
     if request.url.path.startswith("/static/"):
-        response.headers["Cache-Control"] = "public, max-age=300"
+        response.headers["Cache-Control"] = "no-cache"
     return response
 
 

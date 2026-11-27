@@ -1,0 +1,19 @@
+2026-11-26 07:39:50 [INFO] === Iniciando backup diário BigQuery (futebol-515411.futebol) -> Google Drive ===
+2026-11-26 07:39:56 [INFO] Dataset futebol-515411.futebol: 10 tabela(s) detectada(s): campeonatos, clubes, continentes, estatisticas_coletivas, estatisticas_jogadores, finalizacoes, jogadores, jogos, paises, tecnicos
+2026-11-26 07:39:57 [INFO]   Exportado continentes              |        8 linha(s) |   0.00 MB (.ndjson.gz)
+2026-11-26 07:39:57 [INFO]   Exportado campeonatos              |        6 linha(s) |   0.00 MB (.ndjson.gz)
+2026-11-26 07:39:57 [INFO]   Exportado clubes                   |      170 linha(s) |   0.00 MB (.ndjson.gz)
+2026-11-26 07:39:58 [INFO]   Exportado jogadores                |    10584 linha(s) |   0.26 MB (.ndjson.gz)
+2026-11-26 07:40:04 [INFO]   Exportado jogos                    |    21233 linha(s) |   0.73 MB (.ndjson.gz)
+2026-11-26 07:40:05 [INFO]   Exportado paises                   |      228 linha(s) |   0.00 MB (.ndjson.gz)
+2026-11-26 07:40:14 [INFO]   Exportado tecnicos                 |    37473 linha(s) |   0.45 MB (.ndjson.gz)
+2026-11-26 07:40:56 [INFO]   Exportado estatisticas_coletivas   |   114560 linha(s) |  11.13 MB (.ndjson.gz)
+2026-11-26 07:41:48 [INFO]   Exportado finalizacoes             |   454308 linha(s) |  26.01 MB (.ndjson.gz)
+2026-11-26 07:44:41 [INFO]   Exportado estatisticas_jogadores   |   596888 linha(s) |  75.91 MB (.ndjson.gz)
+2026-11-26 07:44:41 [INFO]   Config incluído: campeonatos.json (1570 bytes)
+2026-11-26 07:44:41 [INFO]   Config incluído: clubes.json (86558 bytes)
+2026-11-26 07:44:48 [INFO] Pacote validado: 2026-11-26_07-39-50_bigquery.tar.gz | 113.31 MB (118811196 bytes) | 10 tabelas | 1235458 linhas | 296.5s
+2026-11-26 07:44:48 [INFO] Enviando '2026-11-26_07-39-50_bigquery.tar.gz' (113.31 MB) para futebol_drive: ...
+2026-11-26 07:45:31 [INFO] Upload confirmado no Drive! Nome=2026-11-26_07-39-50_bigquery.tar.gz | Tamanho=118811196 bytes
+2026-11-26 07:45:31 [INFO] Retenção BigQuery (últimos 3): mantendo 1, removendo 0
+2026-11-26 07:45:31 [INFO] === Backup diário BigQuery concluído com sucesso ===

@@ -1,0 +1,235 @@
+/* ScoutMatch — Estilos dedicados (Talentos, Projeção, Fotos, Escudos, Comparador) */
+
+.sm-page { max-width: 1620px; margin: 0 auto; padding: clamp(16px, 2.2vw, 30px); }
+
+/* Imagens: Fotos de atletas e Escudos de clubes */
+.sm-avatar {
+  border-radius: 50%; object-fit: cover; object-position: top center;
+  background: var(--df-raised); border: 2px solid var(--df-border-strong); flex-shrink: 0;
+}
+.sm-avatar-xs { width: 28px; height: 28px; border-width: 1.5px; }
+.sm-avatar-sm { width: 36px; height: 36px; border-width: 1.5px; }
+.sm-avatar-md { width: 46px; height: 46px; }
+.sm-avatar-lg { width: 72px; height: 72px; border-width: 2.5px; border-color: var(--df-orange); }
+.sm-avatar-xl { width: 96px; height: 96px; border-width: 3px; border-color: var(--df-orange); box-shadow: 0 8px 26px rgba(255,118,46,.22); }
+
+.sm-crest { object-fit: contain; flex-shrink: 0; }
+.sm-crest-xs { width: 16px; height: 16px; }
+.sm-crest-sm { width: 22px; height: 22px; }
+.sm-crest-md { width: 32px; height: 32px; }
+.sm-crest-lg { width: 52px; height: 52px; }
+.sm-crest-xl { width: 74px; height: 74px; }
+
+.sm-fb-avatar { border-radius: 50% !important; }
+.sm-fb-crest { border-radius: 8px !important; }
+.df-img-fallback.sm-avatar-lg { width: 72px; height: 72px; font-size: 20px; }
+.df-img-fallback.sm-avatar-xl { width: 96px; height: 96px; font-size: 26px; }
+.df-img-fallback.sm-avatar-md { width: 46px; height: 46px; font-size: 13px; }
+.df-img-fallback.sm-avatar-sm { width: 36px; height: 36px; font-size: 11px; }
+.df-img-fallback.sm-crest-lg { width: 52px; height: 52px; font-size: 14px; }
+.df-img-fallback.sm-crest-xl { width: 74px; height: 74px; font-size: 20px; }
+.df-img-fallback.sm-crest-xs { width: 16px; height: 16px; font-size: 8px; }
+
+.sm-photo-badge { position: relative; display: inline-flex; flex-shrink: 0; }
+.sm-photo-badge .sm-crest-pin {
+  position: absolute; right: -4px; bottom: -2px;
+  width: 24px; height: 24px; padding: 2px;
+  background: var(--df-surface); border: 1.5px solid var(--df-border-strong);
+  border-radius: 50%; object-fit: contain;
+}
+
+/* Global search dropdown */
+.sm-search-wrap { position: relative; }
+.sm-search-dropdown {
+  position: absolute; top: 48px; right: 0; width: min(390px, 90vw); z-index: 300;
+  background: var(--df-surface); border: 1px solid var(--df-border-strong);
+  border-radius: 12px; box-shadow: var(--df-shadow); overflow: hidden;
+}
+.sm-search-row {
+  display: flex; align-items: center; gap: 11px; padding: 10px 14px;
+  border-bottom: 1px solid var(--df-border-soft); transition: background .15s;
+}
+.sm-search-row:last-child { border-bottom: 0; }
+.sm-search-row:hover { background: var(--df-hover); color: var(--df-text); }
+.sm-search-info { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.sm-search-info strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-search-info span { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--df-muted); }
+.sm-search-pot {
+  font-size: 11px; font-weight: 850; padding: 3px 8px; border-radius: 999px;
+  background: rgba(74,215,160,.14); color: var(--df-win); white-space: nowrap;
+}
+.sm-search-empty { padding: 16px; text-align: center; color: var(--df-muted); font-size: 12px; }
+.sm-spin svg { animation: sm-rot .7s linear infinite; }
+@keyframes sm-rot { to { transform: rotate(360deg); } }
+
+/* Badges & Scores */
+.sm-age-pill {
+  display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+  font-size: 11px; font-weight: 800; white-space: nowrap;
+}
+.sm-age-u20 { background: rgba(74,215,160,.16); color: var(--df-win); border: 1px solid rgba(74,215,160,.35); }
+.sm-age-u23 { background: rgba(255,118,46,.15); color: var(--df-orange); border: 1px solid rgba(255,118,46,.32); }
+.sm-age-std { background: var(--df-raised); color: var(--df-secondary); border: 1px solid var(--df-border); }
+
+.sm-tier-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+  font-size: 11px; font-weight: 800; border: 1px solid currentColor; white-space: nowrap;
+}
+.sm-rate {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 44px; padding: 3px 8px; border-radius: 7px; font-weight: 850; font-size: 12px;
+}
+.sm-rate-elite { background: rgba(74,215,160,.2); color: var(--df-win); }
+.sm-rate-good { background: rgba(117,190,245,.18); color: var(--df-chart-2); }
+.sm-rate-mid { background: rgba(242,191,99,.18); color: var(--df-draw); }
+.sm-rate-low { background: rgba(255,115,133,.18); color: var(--df-loss); }
+
+.sm-trend { font-size: 11px; font-weight: 750; white-space: nowrap; }
+.sm-trend-up { color: var(--df-win); }
+.sm-trend-down { color: var(--df-loss); }
+.sm-trend-flat { color: var(--df-muted); }
+
+/* Filtros */
+.sm-filter-bar {
+  display: flex; flex-wrap: wrap; align-items: end; gap: 12px;
+  padding: 16px 18px; margin-bottom: 18px;
+  background: var(--df-surface); border: 1px solid var(--df-border); border-radius: var(--df-radius-l);
+}
+.sm-field { display: grid; gap: 5px; min-width: 135px; }
+.sm-field label { font-size: 11px; font-weight: 750; color: var(--df-muted); text-transform: uppercase; letter-spacing: .05em; }
+.sm-field-grow { flex: 1; min-width: 200px; }
+
+/* Spotlight Cards (Top Promessas) */
+.sm-spotlight-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px; margin-bottom: 22px;
+}
+.sm-talent-card {
+  display: flex; flex-direction: column; gap: 13px; padding: 18px;
+  background: radial-gradient(ellipse at 100% 0, rgba(255,118,46,.08), transparent 60%), var(--df-surface);
+  border: 1px solid var(--df-border); border-radius: var(--df-radius-l);
+  transition: transform .16s, border-color .16s, box-shadow .16s;
+}
+.sm-talent-card:hover { transform: translateY(-2px); border-color: var(--df-orange); box-shadow: var(--df-shadow); color: var(--df-text); }
+.sm-talent-top { display: flex; align-items: center; gap: 14px; }
+.sm-talent-meta { min-width: 0; flex: 1; }
+.sm-talent-meta h3 { margin: 0 0 3px; font-size: 16px; font-weight: 850; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-talent-club { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--df-muted); }
+.sm-talent-scores { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sm-mini-kpi {
+  background: var(--df-raised); border: 1px solid var(--df-border-soft); border-radius: 10px;
+  padding: 8px 10px; text-align: center;
+}
+.sm-mini-kpi span { display: block; font-size: 10px; color: var(--df-muted); text-transform: uppercase; font-weight: 750; }
+.sm-mini-kpi strong { font-size: 17px; font-weight: 900; }
+.sm-talent-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--df-border-soft); padding-top: 10px; font-size: 11px; color: var(--df-muted); }
+
+/* Células de tabela com foto / escudo */
+.sm-cell-player { display: flex; align-items: center; gap: 10px; min-width: 190px; }
+.sm-cell-player strong { display: block; font-size: 13px; color: var(--df-text); }
+.sm-cell-player small { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--df-muted); }
+.sm-cell-club { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; white-space: nowrap; }
+
+.sm-bar-track { width: 76px; height: 7px; border-radius: 999px; background: var(--df-raised); overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px; }
+.sm-bar-fill { height: 100%; border-radius: 999px; }
+
+/* Dossiê do Atleta (Hero + Projeção + Radar + Shotmap) */
+.sm-hero-player {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 22px;
+  padding: 24px 28px; margin-bottom: 18px;
+  background: radial-gradient(ellipse at 0 0, var(--df-accent-soft), transparent 55%), var(--df-surface);
+  border: 1px solid var(--df-border); border-radius: var(--df-radius-l);
+}
+.sm-hero-left { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.sm-hero-title h1 { margin: 0 0 6px; font-size: clamp(22px, 2.5vw, 32px); font-weight: 900; }
+.sm-hero-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--df-secondary); font-size: 13px; }
+.sm-hero-gauges { display: flex; gap: 14px; flex-wrap: wrap; }
+.sm-gauge-box {
+  min-width: 122px; padding: 14px 16px; border-radius: 14px; text-align: center;
+  background: var(--df-raised); border: 1px solid var(--df-border);
+}
+.sm-gauge-box span { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--df-muted); font-weight: 800; }
+.sm-gauge-box strong { display: block; font-size: 30px; font-weight: 950; line-height: 1.15; margin: 4px 0; }
+.sm-gauge-box small { font-size: 11px; color: var(--df-muted); }
+
+.sm-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.sm-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+.sm-card {
+  background: var(--df-surface); border: 1px solid var(--df-border); border-radius: var(--df-radius-l);
+  padding: 20px; box-shadow: var(--df-shadow); min-width: 0;
+}
+.sm-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.sm-card-head h2 { margin: 0; font-size: 17px; font-weight: 850; }
+.sm-card-head small { color: var(--df-muted); font-size: 12px; }
+
+.sm-radar-svg { width: 100%; max-width: 440px; height: auto; display: block; margin: 0 auto; overflow: visible; }
+.sm-proj-svg { width: 100%; height: auto; display: block; }
+
+/* Editor inline de nome (Jogador / Clube) */
+.sm-name-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 6px; }
+.sm-name-row h1 { margin: 0 !important; }
+.sm-edit-btn {
+  display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 8px;
+  background: var(--df-raised); border: 1px solid var(--df-border); color: var(--df-muted);
+  font-size: 11px; font-weight: 750; transition: color .15s, border-color .15s, background .15s;
+}
+.sm-edit-btn:hover { color: var(--df-orange); border-color: var(--df-orange); background: var(--df-accent-soft); }
+.sm-edit-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 8px; }
+.sm-edit-form input {
+  min-width: 240px; max-width: 420px; font-size: 18px; font-weight: 800; padding: 7px 12px;
+  border: 1.5px solid var(--df-orange); border-radius: 10px; background: var(--df-bg); color: var(--df-text);
+}
+.sm-edit-form button { min-height: 36px; padding: 6px 14px; font-size: 12px; }
+.sm-pitch-svg { width: 100%; max-width: 520px; height: auto; display: block; margin: 0 auto; }
+.sm-shot-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 10px; font-size: 11px; color: var(--df-secondary); }
+.sm-shot-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+
+.sm-tags-row { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+.sm-tag-good { background: rgba(74,215,160,.14); color: var(--df-win); padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 750; }
+.sm-tag-warn { background: rgba(242,191,99,.14); color: var(--df-draw); padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 750; }
+
+.sm-metric-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.sm-metric-tile {
+  padding: 12px; border-radius: 11px; background: var(--df-raised); border: 1px solid var(--df-border-soft);
+}
+.sm-metric-tile span { display: block; font-size: 11px; color: var(--df-muted); }
+.sm-metric-tile strong { display: block; font-size: 19px; font-weight: 900; margin-top: 3px; }
+.sm-metric-tile small { font-size: 10.5px; color: var(--df-muted); }
+
+/* Comparador */
+.sm-cmp-bar-row { display: grid; grid-template-columns: 70px 1fr 150px 1fr 70px; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--df-border-soft); font-size: 12px; }
+.sm-cmp-bar-row:last-child { border-bottom: 0; }
+.sm-cmp-label { text-align: center; color: var(--df-muted); font-weight: 700; font-size: 11px; }
+.sm-cmp-bar-left { display: flex; justify-content: flex-end; height: 8px; background: var(--df-raised); border-radius: 999px; overflow: hidden; }
+.sm-cmp-bar-right { display: flex; justify-content: flex-start; height: 8px; background: var(--df-raised); border-radius: 999px; overflow: hidden; }
+.sm-cmp-val-l { text-align: right; font-weight: 850; }
+.sm-cmp-val-r { text-align: left; font-weight: 850; }
+
+/* Jogos & Partida */
+.sm-match-card {
+  display: grid; grid-template-columns: 88px 1fr auto 1fr 74px; align-items: center; gap: 12px;
+  padding: 12px 16px; border-top: 1px solid var(--df-border-soft); transition: background .15s;
+}
+.sm-match-card:hover { background: var(--df-raised); color: var(--df-text); }
+.sm-team-r { display: flex; align-items: center; justify-content: flex-end; gap: 9px; font-weight: 700; text-align: right; }
+.sm-team-l { display: flex; align-items: center; justify-content: flex-start; gap: 9px; font-weight: 700; }
+.sm-score-pill {
+  padding: 5px 12px; border-radius: 9px; background: var(--df-raised); border: 1px solid var(--df-border);
+  font-weight: 900; font-size: 15px; white-space: nowrap;
+}
+
+/* Clubes & Campeonatos Cards */
+.sm-cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
+.sm-entity-card {
+  display: flex; flex-direction: column; gap: 12px; padding: 18px;
+  background: var(--df-surface); border: 1px solid var(--df-border); border-radius: var(--df-radius-l);
+  transition: border-color .16s, transform .16s;
+}
+.sm-entity-card:hover { border-color: var(--df-orange); transform: translateY(-2px); color: var(--df-text); }
+
+@media (max-width: 960px) {
+  .sm-grid-2, .sm-grid-3 { grid-template-columns: 1fr; }
+  .sm-match-card { grid-template-columns: 1fr auto 1fr; }
+  .sm-match-card .sm-hide-sm { display: none; }
+  .sm-cmp-bar-row { grid-template-columns: 52px 1fr 110px 1fr 52px; }
+}

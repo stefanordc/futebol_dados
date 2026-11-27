@@ -5,3 +5,47 @@
 2026-11-21 13:21:03 [INFO] Upload confirmado no Drive! Nome=2026-11-21_13-20-36.sql.gz | Tamanho=38934308 bytes
 2026-11-21 13:21:03 [INFO] Retencao (ultimos 3): mantendo 1, removendo 0
 2026-11-21 13:21:03 [INFO] === Backup diario concluido com sucesso ===
+2026-11-21 22:00:01 [INFO] === Iniciando backup diario PostgreSQL -> Google Drive ===
+2026-11-21 22:00:02 [INFO] Gerando dump compactado em 2026-11-21_22-00-01.sql.gz ...
+2026-11-21 22:00:15 [INFO] Dump concluido e validado: 37.17 MB (38976882 bytes)
+2026-11-21 22:00:15 [INFO] Enviando '2026-11-21_22-00-01.sql.gz' (37.17 MB) para futebol_drive: ...
+2026-11-21 22:01:00 [INFO] Upload confirmado no Drive! Nome=2026-11-21_22-00-01.sql.gz | Tamanho=38976882 bytes
+2026-11-21 22:01:00 [INFO] Retencao (ultimos 3): mantendo 2, removendo 0
+2026-11-21 22:01:00 [INFO] === Backup diario concluido com sucesso ===
+2026-11-22 22:29:54 [INFO] === Iniciando backup diario PostgreSQL -> Google Drive ===
+2026-11-22 22:29:56 [INFO] Gerando dump compactado em 2026-11-22_22-29-54.sql.gz ...
+2026-11-22 22:30:13 [INFO] Dump concluido e validado: 37.17 MB (38976874 bytes)
+2026-11-22 22:30:13 [INFO] Enviando '2026-11-22_22-29-54.sql.gz' (37.17 MB) para futebol_drive: ...
+2026-11-22 22:31:00 [INFO] Upload confirmado no Drive! Nome=2026-11-22_22-29-54.sql.gz | Tamanho=38976874 bytes
+2026-11-22 22:31:00 [INFO] Retencao (ultimos 3): mantendo 3, removendo 0
+2026-11-22 22:31:00 [INFO] === Backup diario concluido com sucesso ===
+2026-11-23 22:00:02 [INFO] === Iniciando backup diario PostgreSQL -> Google Drive ===
+2026-11-23 22:00:03 [INFO] Gerando dump compactado em 2026-11-23_22-00-02.sql.gz ...
+2026-11-23 22:00:14 [INFO] Dump concluido e validado: 37.17 MB (38976874 bytes)
+2026-11-23 22:00:14 [INFO] Enviando '2026-11-23_22-00-02.sql.gz' (37.17 MB) para futebol_drive: ...
+2026-11-23 22:00:47 [INFO] Upload confirmado no Drive! Nome=2026-11-23_22-00-02.sql.gz | Tamanho=38976874 bytes
+2026-11-23 22:00:47 [INFO] Retencao (ultimos 3): mantendo 3, removendo 1
+2026-11-23 22:00:49 [INFO] Backup antigo removido permanentemente: 2026-11-21_13-20-36.sql.gz
+2026-11-23 22:00:49 [INFO] === Backup diario concluido com sucesso ===
+2026-11-24 22:00:03 [INFO] === Iniciando backup diario PostgreSQL -> Google Drive ===
+2026-11-24 22:00:04 [ERROR] Falha no backup diario: Container 'futebol-postgres' nao encontrado ou Docker Desktop desligado: failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.
+Traceback (most recent call last):
+  File "C:\Users\stefano.faria\Desktop\analise_dados\dados_futebol\jogos_ogol\backup_postgres_drive.py", line 216, in main
+    ensure_postgres_running(logger)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "C:\Users\stefano.faria\Desktop\analise_dados\dados_futebol\jogos_ogol\backup_postgres_drive.py", line 96, in ensure_postgres_running
+    raise RuntimeError(
+        f"Container '{DOCKER_CONTAINER}' nao encontrado ou Docker Desktop desligado: {res.stderr.strip()}"
+    )
+RuntimeError: Container 'futebol-postgres' nao encontrado ou Docker Desktop desligado: failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.
+2026-11-25 22:00:02 [INFO] === Iniciando backup diario PostgreSQL -> Google Drive ===
+2026-11-25 22:00:02 [ERROR] Falha no backup diario: Container 'futebol-postgres' nao encontrado ou Docker Desktop desligado: failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.
+Traceback (most recent call last):
+  File "C:\Users\stefano.faria\Desktop\analise_dados\dados_futebol\jogos_ogol\backup_postgres_drive.py", line 216, in main
+    ensure_postgres_running(logger)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "C:\Users\stefano.faria\Desktop\analise_dados\dados_futebol\jogos_ogol\backup_postgres_drive.py", line 96, in ensure_postgres_running
+    raise RuntimeError(
+        f"Container '{DOCKER_CONTAINER}' nao encontrado ou Docker Desktop desligado: {res.stderr.strip()}"
+    )
+RuntimeError: Container 'futebol-postgres' nao encontrado ou Docker Desktop desligado: failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.

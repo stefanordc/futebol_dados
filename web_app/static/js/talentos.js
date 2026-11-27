@@ -1,0 +1,348 @@
+/* ScoutMatch — Central de Talentos & Projeção de Carreira (Home) */
+import {
+  esc, fmtNum, fmtInt, fmtMoney, fmtDate, ratingClass,
+  avatarJogador, escudoClube, badgeIdade, badgeTendencia
+} from './ui.js';
+
+const root = document.getElementById('conteudo');
+
+const state = {
+  faixa: '23', // '19', '21', '23', '25', 'todos'
+  posicao: '',
+  campeonato_id: '',
+  temporada: '',
+  nacionalidade: '',
+  min_minutos: '180',
+  ordenar: 'potencial',
+  ordem: 'desc',
+  busca: '',
+};
+
+let cacheFiltros = null;
+let cmpSelecao = [];
+
+function qs() {
+  const p = new URLSearchParams();
+  if (state.faixa === 'todos') {
+    p.set('todas_idades', 'true');
+  } else {
+    p.set('idade_max', state.faixa);
+  }
+  if (state.posicao) p.set('posicao', state.posicao);
+  if (state.campeonato_id) p.set('campeonato_id', state.campeonato_id);
+  if (state.temporada) p.set('temporada', state.temporada);
+  if (state.nacionalidade) p.set('nacionalidade', state.nacionalidade);
+  if (state.min_minutos) p.set('min_minutos', state.min_minutos);
+  if (state.busca) p.set('busca', state.busca);
+  p.set('ordenar', state.ordenar);
+  p.set('ordem', state.ordem);
+  p.set('limite', '120');
+  return p.toString();
+}
+
+function renderCardPromessa(a) {
+  const corTier = a.tier?.cor || '#4ad7a0';
+  return `
+    <a class="sm-talent-card" href="/jogador/${a.id_jogador}">
+      <div class="sm-talent-top">
+        <div class="sm-photo-badge">
+          ${avatarJogador(a.url_foto, a.nome_jogador, 'lg')}
+          <img class="sm-crest-pin" src="${esc(a.url_escudo || '')}" alt="${esc(a.clube || '')}">
+        </div>
+        <div class="sm-talent-meta">
+          <h3>${esc(a.nome_jogador)}</h3>
+          <div class="sm-talent-club">
+            <span>${esc(a.clube || '—')}</span> · <span>${esc(a.posicao || '')}</span>
+          </div>
+          <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            ${badgeIdade(a.idade)}
+            <span class="sm-tier-pill" style="color:${corTier}">${esc(a.tier?.label || '')}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="sm-talent-scores">
+        <div class="sm-mini-kpi">
+          <span>Atual</span>
+          <strong>${fmtNum(a.score_atual, 1)}</strong>
+        </div>
+        <div class="sm-mini-kpi">
+          <span>Projeção</span>
+          <strong style="color:${corTier}">${fmtNum(a.potencial, 1)}</strong>
+        </div>
+        <div class="sm-mini-kpi">
+          <span>Rating</span>
+          <strong class="${ratingClass(a.rating)}" style="background:none;padding:0">${fmtNum(a.rating, 2)}</strong>
+        </div>
+      </div>
+
+      <div style="font-size:12px;color:var(--df-secondary);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <span><strong>${esc(a.arquetipo)}</strong></span>
+        <span>${a.gols}G · ${a.assistencias}A · ${fmtInt(a.minutos)}'</span>
+      </div>
+
+      <div class="sm-talent-foot">
+        ${badgeTendencia(a.tendencia, a.delta_rating)}
+        <span>${fmtMoney(a.valor_mercado, a.moeda_mercado)}</span>
+      </div>
+    </a>`;
+}
+
+function render(data) {
+  if (!cacheFiltros) cacheFiltros = data.filtros;
+  const k = data.kpis || {};
+  const f = cacheFiltros || { posicoes: [], nacionalidades: [], temporadas: [], ligas: [] };
+
+  const faixas = [
+    ['19', 'Sub-19'],
+    ['21', 'Sub-21'],
+    ['23', 'Sub-23'],
+    ['25', 'Sub-25'],
+    ['todos', 'Todas as idades'],
+  ];
+
+  const colsSort = [
+    ['potencial', 'Projeção'],
+    ['score_atual', 'Score Atual'],
+    ['rating', 'Rating'],
+    ['idade', 'Idade'],
+    ['minutos', 'Min'],
+    ['ga_p90', 'G+A/90'],
+    ['xg_p90', 'xG/90'],
+    ['valor_mercado', 'Mercado'],
+  ];
+
+  root.innerHTML = `
+    <section class="df-intro">
+      <div>
+        <div class="df-eyebrow"><span class="df-live-indicator"></span> SCOUTMATCH · BIGQUERY ANALYTICS</div>
+        <h1>Radar de Jovens Talentos & Projeção de Carreira</h1>
+        <p>Avaliação por percentis da posição, evolução recente e projeção etária com base em dados oficiais de partida.</p>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <div class="df-intro-tag">Última partida: ${fmtDate(k.ultima_data)}</div>
+        <a class="df-primary-btn" href="/comparar">Comparar Atletas</a>
+      </div>
+    </section>
+
+    <section class="df-kpis" aria-label="Indicadores gerais">
+      <div class="df-kpi">
+        <div class="df-kpi-label">Jovens Talentos (Sub-23)</div>
+        <div class="df-kpi-value" style="color:var(--df-win)">${fmtInt(k.total_sub23)}</div>
+        <div class="df-kpi-foot">${fmtInt(k.total_sub21)} atletas Sub-21 monitorados</div>
+      </div>
+      <div class="df-kpi">
+        <div class="df-kpi-label">Base Total de Atletas</div>
+        <div class="df-kpi-value">${fmtInt(k.total_atletas)}</div>
+        <div class="df-kpi-foot">Com minutagem registrada no BigQuery</div>
+      </div>
+      <div class="df-kpi">
+        <div class="df-kpi-label">Partidas & Clubes</div>
+        <div class="df-kpi-value">${fmtInt(k.total_jogos)}</div>
+        <div class="df-kpi-foot">${fmtInt(k.total_clubes)} clubes em ${fmtInt(k.total_campeonatos)} campeonatos</div>
+      </div>
+      <div class="df-kpi">
+        <div class="df-kpi-label">Valor Médio Sub-23</div>
+        <div class="df-kpi-value">${fmtMoney(k.valor_medio_sub23)}</div>
+        <div class="df-kpi-foot">Valor de mercado estimado (EUR)</div>
+      </div>
+    </section>
+
+    <section class="sm-filter-bar" aria-label="Filtros de scouting">
+      <div class="sm-field">
+        <label>Faixa Etária</label>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          ${faixas.map(([v, lbl]) => `<button type="button" class="df-pill ${state.faixa === v ? 'active' : ''}" data-faixa="${v}">${lbl}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="sm-field">
+        <label for="f-pos">Posição</label>
+        <select id="f-pos">
+          <option value="">Todas</option>
+          ${f.posicoes.map(p => `<option value="${esc(p)}" ${state.posicao === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}
+        </select>
+      </div>
+
+      <div class="sm-field">
+        <label for="f-liga">Campeonato</label>
+        <select id="f-liga">
+          <option value="">Todos</option>
+          ${f.ligas.map(l => `<option value="${l.id_campeonato}" ${String(state.campeonato_id) === String(l.id_campeonato) ? 'selected' : ''}>${esc(l.campeonato)} (${esc(l.pais)} · ${l.divisao}ª Div.)</option>`).join('')}
+        </select>
+      </div>
+
+      <div class="sm-field">
+        <label for="f-temp">Temporada</label>
+        <select id="f-temp">
+          <option value="">Todas</option>
+          ${f.temporadas.map(t => `<option value="${esc(t)}" ${state.temporada === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+        </select>
+      </div>
+
+      <div class="sm-field">
+        <label for="f-nac">Nacionalidade</label>
+        <select id="f-nac">
+          <option value="">Todas</option>
+          ${f.nacionalidades.map(n => `<option value="${esc(n)}" ${state.nacionalidade === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}
+        </select>
+      </div>
+
+      <div class="sm-field">
+        <label for="f-min">Mín. Minutos</label>
+        <select id="f-min">
+          ${[['0', 'Qualquer'], ['90', '90+ min'], ['180', '180+ min'], ['450', '450+ min'], ['900', '900+ min']].map(([v, l]) => `<option value="${v}" ${state.min_minutos === v ? 'selected' : ''}>${l}</option>`).join('')}
+        </select>
+      </div>
+
+      <div class="sm-field sm-field-grow">
+        <label for="f-busca">Filtrar por nome, clube ou arquétipo</label>
+        <input id="f-busca" type="search" value="${esc(state.busca)}" placeholder="Ex: Endrick, Estevão, Palmeiras, Armador...">
+      </div>
+    </section>
+
+    ${data.destaques?.length ? `
+      <div class="sm-card-head" style="margin-bottom:12px;">
+        <div>
+          <div class="df-overline">MAIOR TETO PROJETADO</div>
+          <h2 style="margin:4px 0 0;font-size:20px;">Top Promessas no Filtro Atual</h2>
+        </div>
+        <span class="df-count">${fmtInt(data.total_filtrado)} atleta(s) encontrados</span>
+      </div>
+      <section class="sm-spotlight-grid">
+        ${data.destaques.map(renderCardPromessa).join('')}
+      </section>
+    ` : ''}
+
+    <section class="sm-card">
+      <div class="sm-card-head">
+        <div>
+          <h2>Ranking Completo de Scouting & Projeção</h2>
+          <small>Clique no atleta para abrir o dossiê completo, curva de projeção e mapa de finalizações</small>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          ${cmpSelecao.length ? `<a class="df-primary-btn" href="/comparar?a=${cmpSelecao[0]}${cmpSelecao[1] ? `&b=${cmpSelecao[1]}` : ''}">Comparar selecionados (${cmpSelecao.length}/2)</a>` : ''}
+        </div>
+      </div>
+
+      ${!data.itens?.length ? `<div class="df-empty"><h3>Nenhum atleta encontrado</h3><p>Tente reduzir o filtro de minutos mínimos ou ampliar a faixa etária.</p></div>` : `
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Atleta</th>
+                <th>Clube</th>
+                <th>Posição</th>
+                ${colsSort.map(([c, l]) => `<th class="sortable" data-sort="${c}">${l}${state.ordenar === c ? (state.ordem === 'desc' ? ' ↓' : ' ↑') : ''}</th>`).join('')}
+                <th>Projeção de Carreira</th>
+                <th>Evolução</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${data.itens.map((a, idx) => {
+                const cor = a.tier?.cor || '#4ad7a0';
+                const sel = cmpSelecao.includes(a.id_jogador);
+                return `
+                  <tr>
+                    <td class="df-muted">${idx + 1}</td>
+                    <td>
+                      <a class="sm-cell-player" href="/jogador/${a.id_jogador}">
+                        ${avatarJogador(a.url_foto, a.nome_jogador, 'sm')}
+                        <div>
+                          <strong>${esc(a.nome_jogador)}</strong>
+                          <small>${esc(a.nacionalidade || '')} · ${esc(a.arquetipo)}</small>
+                        </div>
+                      </a>
+                    </td>
+                    <td>
+                      <a class="sm-cell-club" href="/clube/${a.id_clube}">
+                        ${escudoClube(a.url_escudo, a.clube, 'sm')}
+                        <span>${esc(a.clube || '—')}</span>
+                      </a>
+                    </td>
+                    <td>${esc(a.posicao)}</td>
+                    <td>
+                      <span class="sm-bar-track"><span class="sm-bar-fill" style="width:${a.potencial}%;background:${cor}"></span></span>
+                      <strong style="color:${cor}">${fmtNum(a.potencial, 1)}</strong>
+                    </td>
+                    <td><strong>${fmtNum(a.score_atual, 1)}</strong></td>
+                    <td><span class="sm-rate ${ratingClass(a.rating)}">${fmtNum(a.rating, 2)}</span></td>
+                    <td>${badgeIdade(a.idade)}</td>
+                    <td>${fmtInt(a.minutos)}' <span class="df-muted">(${a.jogos}j)</span></td>
+                    <td><strong>${fmtNum(a.p90.ga, 2)}</strong> <span class="df-muted">(${a.gols}+${a.assistencias})</span></td>
+                    <td>${fmtNum(a.p90.xg, 2)}</td>
+                    <td>${fmtMoney(a.valor_mercado, a.moeda_mercado)}</td>
+                    <td><span class="sm-tier-pill" style="color:${cor}">${esc(a.tier?.label || '')}</span></td>
+                    <td>${badgeTendencia(a.tendencia, a.delta_rating)}</td>
+                    <td>
+                      <button type="button" class="df-pill ${sel ? 'active' : ''}" data-cmp="${a.id_jogador}" title="Selecionar para comparar">${sel ? '✓ Sel.' : '+ Comp.'}</button>
+                    </td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
+    </section>
+  `;
+
+  // Bind eventos
+  root.querySelectorAll('[data-faixa]').forEach(btn => btn.addEventListener('click', () => {
+    state.faixa = btn.dataset.faixa;
+    carregar();
+  }));
+
+  for (const [id, key] of [['f-pos', 'posicao'], ['f-liga', 'campeonato_id'], ['f-temp', 'temporada'], ['f-nac', 'nacionalidade'], ['f-min', 'min_minutos']]) {
+    root.querySelector(`#${id}`)?.addEventListener('change', ev => {
+      state[key] = ev.target.value;
+      carregar();
+    });
+  }
+
+  let buscaTimer;
+  const fBusca = root.querySelector('#f-busca');
+  fBusca?.addEventListener('input', () => {
+    clearTimeout(buscaTimer);
+    buscaTimer = setTimeout(() => { state.busca = fBusca.value.trim(); carregar(); }, 280);
+  });
+
+  root.querySelectorAll('th[data-sort]').forEach(th => th.addEventListener('click', () => {
+    const c = th.dataset.sort;
+    if (state.ordenar === c) {
+      state.ordem = state.ordem === 'desc' ? 'asc' : 'desc';
+    } else {
+      state.ordenar = c;
+      state.ordem = c === 'idade' ? 'asc' : 'desc';
+    }
+    carregar();
+  }));
+
+  root.querySelectorAll('[data-cmp]').forEach(btn => btn.addEventListener('click', () => {
+    const id = Number(btn.dataset.cmp);
+    if (cmpSelecao.includes(id)) {
+      cmpSelecao = cmpSelecao.filter(x => x !== id);
+    } else {
+      if (cmpSelecao.length >= 2) cmpSelecao.shift();
+      cmpSelecao.push(id);
+    }
+    if (cmpSelecao.length === 2) {
+      window.DF?.toast('2 atletas selecionados! Clique em "Comparar selecionados" no topo da tabela.');
+    }
+    render(data);
+  }));
+}
+
+async function carregar() {
+  try {
+    const res = await fetch(`/api/talentos?${qs()}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    render(data);
+  } catch (err) {
+    root.innerHTML = `<div class="df-error"><h3>Erro ao carregar dados do BigQuery</h3><p>${esc(err.message)}</p></div>`;
+  }
+}
+
+carregar();

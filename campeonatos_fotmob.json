@@ -94,6 +94,13 @@
     "campeonato": "Turco",
     "pais": "Turquia",
     "ccode3": "TUR",
+    "temporadas": ["2026/2027"]
+  },
+
+  "441": {
+    "campeonato": "Ucraniano",
+    "pais": "Ucrânia",
+    "ccode3": "UKR",
     "temporadas": ["2026/2027","2025/2026","2024/2025"]
   }
 

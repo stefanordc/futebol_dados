@@ -36,19 +36,95 @@
         "campeonato": "Alemão",
         "pais": "Alemanha",
         "divisao": 1,
-        "6303": "2013/2014",
-        "8238": "2014/2015",
-        "10419": "2015/2016",
-        "11818": "2016/2017",
-        "13477": "2017/2018",
-        "17597": "2018/2019",
-        "23538": "2019/2020",
-        "28210": "2020/2021",
-        "37166": "2021/2022",
-        "42268": "2022/2023",
-        "52608": "2023/2024",
-        "63516": "2024/2025",
-        "77333": "2025/2026",
         "97464": "2026/2027"
+    },
+
+    "34": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/france/ligue-1/",
+        "campeonato": "Ligue 1",
+        "pais": "França",
+        "divisao": 1,
+        "96127": "2026/2027"
+    },
+
+    "238": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/portugal/liga-portugal-betclic/",
+        "campeonato": "Português",
+        "pais": "Portugal",
+        "divisao": 1,
+        "97436": "2026/2027"
+    },
+
+    "37": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/netherlands/eredivisie/",
+        "campeonato": "Holandês",
+        "pais": "Holanda",
+        "divisao": 1,
+        "96143": "2026/2027"
+    },
+
+    "38": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/belgium/pro-league/",
+        "campeonato": "Belga",
+        "pais": "Bélgica",
+        "divisao": 1,
+        "96616": "2026/2027"
+    },
+
+    "20": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/norway/eliteserien/",
+        "campeonato": "Norueguês",
+        "pais": "Noruega",
+        "divisao": 1,
+        "87809": "2026"
+    },
+
+    "242": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/usa/mls/",
+        "campeonato": "MLS",
+        "pais": "Estados Unidos",
+        "divisao": 1,
+        "86668": "2026"
+    },
+
+    "11621": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/mexico/liga-mx-apertura/",
+        "campeonato": "Mexicano, Apertura",
+        "pais": "México",
+        "divisao": 1,
+        "6305": "2013/2014",
+        "8176": "2014/2015",
+        "10355": "2015/2016",
+        "11740": "2016/2017",
+        "13413": "2017/2018",
+        "17518": "2018/2019",
+        "24002": "2019/2020",
+        "28233": "2020/2021",
+        "37238": "2021/2022",
+        "42017": "2022/2023",
+        "52052": "2023/2024",
+        "61419": "2024/2025",
+        "76500": "2025/2026",
+        "96191": "2026"
+    },
+
+    "11620": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/mexico/liga-mx-clausura/",
+        "campeonato": "Mexicano, Clausura",
+        "pais": "México",
+        "divisao": 1,
+        "6305": "2013/2014",
+        "8176": "2014/2015",
+        "10355": "2015/2016",
+        "19779": "2016/2017",
+        "19778": "2017/2018",
+        "19974": "2018/2019",
+        "26789": "2019/2020",
+        "35117": "2020/2021",
+        "40080": "2021/2022",
+        "47656": "2022/2023",
+        "57315": "2023/2024",
+        "70096": "2024/2025",
+        "87699": "2025/2026"
     }
 }
