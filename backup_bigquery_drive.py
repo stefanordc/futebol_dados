@@ -26,11 +26,14 @@ from __future__ import annotations
 import argparse
 import gzip
 import hashlib
+import html
 import json
 import logging
 import os
 import re
 import shutil
+import smtplib
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -42,6 +45,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +74,8 @@ except ImportError:
 SCRIPT_DIR = Path(__file__).resolve().parent
 LOG_DIR = SCRIPT_DIR / "backups_logs"
 LOG_FILE = LOG_DIR / "backup_bigquery_drive.log"
+SUMMARY_FILE = LOG_DIR / "last_backup_summary.json"
+DEFAULT_EMAIL = "stefanobrunofaria@gmail.com"
 
 BASE_API = "https://bigquery.googleapis.com/bigquery/v2"
 UPLOAD_API = "https://bigquery.googleapis.com/upload/bigquery/v2"
@@ -575,7 +581,7 @@ def prune_old_backups(
     remote_files: list[dict[str, Any]],
     keep_last_n: int,
     logger: logging.Logger,
-) -> None:
+) -> list[str]:
     backups = [f for f in remote_files if BACKUP_NAME_RE.match(f.get("Name", ""))]
     backups.sort(key=lambda f: f["Name"], reverse=True)
 
@@ -586,6 +592,7 @@ def prune_old_backups(
         keep_last_n, len(kept), len(to_delete),
     )
 
+    removidos: list[str] = []
     for old in to_delete:
         name = old["Name"]
         dl = _run(
@@ -595,7 +602,187 @@ def prune_old_backups(
         if dl.returncode != 0:
             logger.warning("Falha ao remover backup antigo '%s': %s", name, dl.stderr.strip())
         else:
+            removidos.append(name)
             logger.info("Backup antigo removido permanentemente: %s", name)
+    return removidos
+
+
+# ---------------------------------------------------------------------------
+# Notificação por e-mail (Gmail SMTP SSL - porta 465)
+# ---------------------------------------------------------------------------
+def _salvar_resumo_execucao(resumo: dict[str, Any]) -> None:
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        SUMMARY_FILE.write_text(json.dumps(resumo, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _fmt_duracao(segundos: float) -> str:
+    seg = max(0, int(round(segundos)))
+    m, s = divmod(seg, 60)
+    h, m = divmod(m, 60)
+    if h:
+        return f"{h}h {m:02d}m {s:02d}s"
+    return f"{m}m {s:02d}s"
+
+
+def enviar_email_notificacao(logger: logging.Logger, modo_teste: bool = False) -> int:
+    gmail_user = (os.environ.get("GMAIL_USER") or DEFAULT_EMAIL).strip()
+    email_to = (os.environ.get("EMAIL_TO") or gmail_user).strip()
+    app_password = "".join((os.environ.get("GMAIL_APP_PASSWORD") or "").split())
+
+    if not app_password:
+        logger.warning("GMAIL_APP_PASSWORD não configurado; envio de e-mail ignorado.")
+        return 0
+
+    repo = (os.environ.get("GITHUB_REPOSITORY") or "stefanordc/futebol_dados").strip()
+    run_id = (os.environ.get("GITHUB_RUN_ID") or "").strip()
+    run_url = f"https://github.com/{repo}/actions/runs/{run_id}" if run_id else ""
+    step_outcome = (os.environ.get("BACKUP_JOB_OUTCOME") or "").strip().lower()
+    job_status = (os.environ.get("JOB_STATUS") or "").strip().lower()
+    agora_brt = datetime.now(BRASILIA_TZ).strftime("%d/%m/%Y %H:%M:%S (BRT)")
+
+    resumo: dict[str, Any] = {}
+    if SUMMARY_FILE.is_file():
+        try:
+            resumo = json.loads(SUMMARY_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            resumo = {}
+
+    if modo_teste:
+        sucesso = True
+        assunto = "[TESTE OK] Notificação de Backup BigQuery -> Google Drive ativa"
+        linhas_txt = [
+            "Teste de notificação por e-mail concluído com sucesso!",
+            f"Data/hora: {agora_brt}",
+            f"Remetente/Destino: {gmail_user} -> {email_to}",
+            "A partir de agora, todo backup diário (22h BRT) enviará um aviso automático com o status (sucesso ou erro).",
+        ]
+        if run_url:
+            linhas_txt.append(f"Execução no GitHub Actions: {run_url}")
+        corpo_txt = "\n".join(linhas_txt)
+        corpo_html = f"""
+        <div style="font-family:Segoe UI,Arial,sans-serif;max-width:620px;margin:0 auto;color:#1f2937;">
+          <div style="background:#0f766e;color:#fff;padding:16px 20px;border-radius:10px 10px 0 0;">
+            <h2 style="margin:0;font-size:18px;">Teste de Notificação — Backup BigQuery → Drive</h2>
+          </div>
+          <div style="border:1px solid #e5e7eb;border-top:none;padding:20px;border-radius:0 0 10px 10px;background:#fff;">
+            <p style="margin-top:0;"><strong>Tudo certo!</strong> O envio automático de e-mails pelo GitHub Actions está funcionando.</p>
+            <p><strong>Data/hora:</strong> {html.escape(agora_brt)}<br>
+               <strong>Destinatário:</strong> {html.escape(email_to)}</p>
+            <p style="color:#4b5563;">Todos os dias após o backup das 22h (Brasília), você receberá um resumo informando se deu certo (com tamanho e contagem de tabelas) ou se ocorreu algum erro.</p>
+            {f'<p><a href="{html.escape(run_url)}" style="display:inline-block;padding:10px 16px;background:#0f766e;color:#fff;text-decoration:none;border-radius:6px;">Ver execução no GitHub Actions</a></p>' if run_url else ''}
+          </div>
+        </div>
+        """
+    else:
+        sucesso = (
+            resumo.get("status") == "sucesso"
+            and step_outcome not in ("failure", "cancelled")
+            and job_status not in ("failure", "cancelled")
+        )
+        arquivo = resumo.get("arquivo") or "—"
+        tamanho_mb = resumo.get("tamanho_mb")
+        total_tabelas = resumo.get("total_tabelas")
+        total_linhas = resumo.get("total_linhas")
+        duracao_txt = _fmt_duracao(float(resumo.get("duracao_s") or 0))
+        erro_msg = resumo.get("erro") or (
+            f"Etapa do workflow terminou com status '{step_outcome or job_status or 'erro'}' antes de gerar resumo."
+            if not sucesso else ""
+        )
+        tabelas = resumo.get("tabelas") or []
+        removidos = resumo.get("removidos_retencao") or []
+
+        if sucesso:
+            tam_fmt = f"{tamanho_mb:.2f} MB" if tamanho_mb is not None else "—"
+            assunto = f"[OK] Backup BigQuery -> Drive concluído ({tam_fmt})"
+            linhas_txt = [
+                "Backup diário BigQuery -> Google Drive concluído com SUCESSO!",
+                f"Data/hora: {agora_brt}",
+                f"Arquivo no Drive: {arquivo}",
+                f"Tamanho validado: {tam_fmt}",
+                f"Tabelas exportadas: {total_tabelas} ({total_linhas:,} linhas)".replace(",", "."),
+                f"Duração total: {duracao_txt}",
+            ]
+            if removidos:
+                linhas_txt.append(f"Backups antigos removidos (retenção 3): {', '.join(removidos)}")
+            if run_url:
+                linhas_txt.append(f"Log no GitHub Actions: {run_url}")
+            corpo_txt = "\n".join(linhas_txt)
+
+            linhas_html_tab = "".join(
+                f"<tr><td style='padding:6px 10px;border-bottom:1px solid #e5e7eb;'>{html.escape(str(t['tabela']))}</td>"
+                f"<td style='padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right;'>{int(t['linhas']):,}</td>"
+                f"<td style='padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right;'>{float(t['tamanho_gz_bytes'])/(1024*1024):.2f} MB</td></tr>".replace(",", ".")
+                for t in tabelas
+            )
+            bloco_tab = (
+                "<table style='width:100%;border-collapse:collapse;margin-top:12px;font-size:13px;'>"
+                "<thead><tr style='background:#f3f4f6;'>"
+                "<th style='padding:8px 10px;text-align:left;'>Tabela</th>"
+                "<th style='padding:8px 10px;text-align:right;'>Linhas</th>"
+                "<th style='padding:8px 10px;text-align:right;'>Compactado</th>"
+                "</tr></thead><tbody>"
+                f"{linhas_html_tab}</tbody></table>"
+                if tabelas else ""
+            )
+            corpo_html = f"""
+            <div style="font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:0 auto;color:#1f2937;">
+              <div style="background:#15803d;color:#fff;padding:16px 20px;border-radius:10px 10px 0 0;">
+                <h2 style="margin:0;font-size:18px;">Backup BigQuery → Google Drive concluído</h2>
+              </div>
+              <div style="border:1px solid #e5e7eb;border-top:none;padding:20px;border-radius:0 0 10px 10px;background:#fff;">
+                <p style="margin-top:0;"><strong>Status:</strong> Sucesso (tamanho validado no Google Drive)</p>
+                <p><strong>Data/hora:</strong> {html.escape(agora_brt)}<br>
+                   <strong>Arquivo:</strong> <code>{html.escape(str(arquivo))}</code><br>
+                   <strong>Tamanho:</strong> {html.escape(tam_fmt)}<br>
+                   <strong>Total:</strong> {total_tabelas} tabelas · {f'{int(total_linhas):,}'.replace(',', '.') if total_linhas is not None else '—'} linhas<br>
+                   <strong>Duração:</strong> {html.escape(duracao_txt)}</p>
+                {f"<p style='font-size:13px;color:#4b5563;'><strong>Retenção (últimos 3):</strong> removidos {html.escape(', '.join(removidos))}</p>" if removidos else ""}
+                {bloco_tab}
+                {f'<p style="margin-top:18px;"><a href="{html.escape(run_url)}" style="display:inline-block;padding:10px 16px;background:#15803d;color:#fff;text-decoration:none;border-radius:6px;">Ver log no GitHub Actions</a></p>' if run_url else ''}
+              </div>
+            </div>
+            """
+        else:
+            assunto = "[ERRO] Falha no Backup BigQuery -> Google Drive"
+            linhas_txt = [
+                "ATENÇÃO: O backup diário BigQuery -> Google Drive FALHOU!",
+                f"Data/hora: {agora_brt}",
+                f"Motivo: {erro_msg}",
+            ]
+            if run_url:
+                linhas_txt.append(f"Ver log completo no GitHub Actions: {run_url}")
+            corpo_txt = "\n".join(linhas_txt)
+            corpo_html = f"""
+            <div style="font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:0 auto;color:#1f2937;">
+              <div style="background:#b91c1c;color:#fff;padding:16px 20px;border-radius:10px 10px 0 0;">
+                <h2 style="margin:0;font-size:18px;">FALHA no Backup BigQuery → Google Drive</h2>
+              </div>
+              <div style="border:1px solid #e5e7eb;border-top:none;padding:20px;border-radius:0 0 10px 10px;background:#fff;">
+                <p style="margin-top:0;"><strong>Data/hora:</strong> {html.escape(agora_brt)}</p>
+                <p><strong>Detalhes do erro:</strong></p>
+                <pre style="background:#fef2f2;border:1px solid #fecaca;padding:12px;border-radius:6px;white-space:pre-wrap;font-size:12px;color:#991b1b;">{html.escape(str(erro_msg))}</pre>
+                {f'<p style="margin-top:18px;"><a href="{html.escape(run_url)}" style="display:inline-block;padding:10px 16px;background:#b91c1c;color:#fff;text-decoration:none;border-radius:6px;">Abrir log completo no GitHub Actions</a></p>' if run_url else ''}
+              </div>
+            </div>
+            """
+
+    msg = EmailMessage()
+    msg["Subject"] = assunto
+    msg["From"] = f"ScoutMatch Backup <{gmail_user}>"
+    msg["To"] = email_to
+    msg.set_content(corpo_txt)
+    msg.add_alternative(corpo_html, subtype="html")
+
+    ctx = ssl.create_default_context()
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ctx, timeout=30) as smtp:
+        smtp.login(gmail_user, app_password)
+        smtp.send_message(msg)
+
+    logger.info("E-mail de notificação enviado para %s (%s).", email_to, assunto)
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -660,13 +847,20 @@ def main() -> int:
     parser.add_argument("--manter", type=int, default=KEEP_LAST_N, help="Quantidade de backups a manter no Drive")
     parser.add_argument("--sem-upload", action="store_true", help="Apenas gera e valida o pacote localmente (teste)")
     parser.add_argument("--restaurar", default="", help="Caminho de um arquivo *_bigquery.tar.gz para restaurar no BigQuery")
+    parser.add_argument("--enviar-email", action="store_true", help="Envia e-mail com o resultado do último backup")
+    parser.add_argument("--testar-email", action="store_true", help="Envia um e-mail de teste rápido para validar SMTP")
     args = parser.parse_args()
 
     logger = setup_logging()
 
+    if args.testar_email:
+        return enviar_email_notificacao(logger, modo_teste=True)
+    if args.enviar_email:
+        return enviar_email_notificacao(logger, modo_teste=False)
     if args.restaurar:
         return restaurar_backup(Path(args.restaurar), args.projeto, args.dataset, logger)
 
+    t_start = time.monotonic()
     logger.info("=== Iniciando backup diário BigQuery (%s.%s) -> Google Drive ===", args.projeto, args.dataset)
     stamp = datetime.now(BRASILIA_TZ).strftime("%Y-%m-%d_%H-%M-%S")
     filename = f"{stamp}_bigquery.tar.gz"
@@ -677,16 +871,44 @@ def main() -> int:
     try:
         rclone_exe = None if args.sem_upload else find_rclone()
         info = criar_pacote_backup(client, tmp_file, logger)
+        removidos: list[str] = []
         if not args.sem_upload:
             assert rclone_exe is not None
             remote_files = upload_and_verify(rclone_exe, args.remote, tmp_file, filename, info["size"], logger)
-            prune_old_backups(rclone_exe, args.remote, remote_files, args.manter, logger)
+            removidos = prune_old_backups(rclone_exe, args.remote, remote_files, args.manter, logger)
         else:
             logger.info("Modo --sem-upload: pacote gerado e validado com sucesso (upload ignorado).")
+
+        manifest = info["manifest"]
+        _salvar_resumo_execucao({
+            "status": "sucesso",
+            "gerado_em_brasilia": manifest.get("gerado_em_brasilia"),
+            "project_id": args.projeto,
+            "dataset_id": args.dataset,
+            "remote": args.remote,
+            "arquivo": filename,
+            "tamanho_bytes": info["size"],
+            "tamanho_mb": round(info["size"] / (1024 * 1024), 2),
+            "total_tabelas": manifest.get("total_tabelas"),
+            "total_linhas": manifest.get("total_linhas"),
+            "tabelas": manifest.get("tabelas") or [],
+            "removidos_retencao": removidos,
+            "duracao_s": round(time.monotonic() - t_start, 1),
+        })
         logger.info("=== Backup diário BigQuery concluído com sucesso ===")
         return 0
     except Exception as exc:
         logger.exception("Falha no backup diário BigQuery: %s", exc)
+        _salvar_resumo_execucao({
+            "status": "erro",
+            "gerado_em_brasilia": datetime.now(BRASILIA_TZ).strftime("%Y-%m-%d %H:%M:%S"),
+            "project_id": args.projeto,
+            "dataset_id": args.dataset,
+            "remote": args.remote,
+            "arquivo": filename,
+            "duracao_s": round(time.monotonic() - t_start, 1),
+            "erro": str(exc),
+        })
         return 1
     finally:
         client.close()

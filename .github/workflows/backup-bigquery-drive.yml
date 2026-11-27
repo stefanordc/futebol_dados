@@ -5,6 +5,12 @@ on:
     # 01:00 UTC = 22:00 Horário de Brasília (BRT, UTC-3) todos os dias
     - cron: "0 1 * * *"
   workflow_dispatch:
+    inputs:
+      somente_teste_email:
+        description: "Apenas testar envio de e-mail (pula exportação completa)"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: backup-bigquery-drive
@@ -26,14 +32,17 @@ jobs:
           python-version: "3.12"
 
       - name: Instalar dependências Python
+        if: ${{ inputs.somente_teste_email != true }}
         run: python -m pip install --upgrade pip httpx google-auth requests
 
       - name: Instalar rclone
+        if: ${{ inputs.somente_teste_email != true }}
         run: |
           curl -fsSL https://rclone.org/install.sh | sudo bash
           rclone version
 
       - name: Configurar rclone (futebol_drive)
+        if: ${{ inputs.somente_teste_email != true }}
         env:
           RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
         run: |
@@ -46,6 +55,8 @@ jobs:
           chmod 600 "$HOME/.config/rclone/rclone.conf"
 
       - name: Executar backup BigQuery -> Google Drive
+        id: backup_step
+        if: ${{ inputs.somente_teste_email != true }}
         env:
           GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
           BQ_PROJECT_ID: "futebol-515411"
@@ -58,6 +69,26 @@ jobs:
             exit 1
           fi
           python -u backup_bigquery_drive.py
+
+      - name: Enviar e-mail de notificação (sucesso ou erro)
+        if: always()
+        env:
+          GMAIL_USER: "stefanobrunofaria@gmail.com"
+          EMAIL_TO: "stefanobrunofaria@gmail.com"
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          BACKUP_JOB_OUTCOME: ${{ steps.backup_step.outcome }}
+          JOB_STATUS: ${{ job.status }}
+          SOMENTE_TESTE_EMAIL: ${{ inputs.somente_teste_email }}
+        run: |
+          if [ -z "$GMAIL_APP_PASSWORD" ]; then
+            echo "::warning::Secret GMAIL_APP_PASSWORD não configurado — notificação por e-mail ignorada."
+            exit 0
+          fi
+          if [ "$SOMENTE_TESTE_EMAIL" = "true" ]; then
+            python -u backup_bigquery_drive.py --testar-email
+          else
+            python -u backup_bigquery_drive.py --enviar-email
+          fi
 
       - name: Salvar log da execução
         if: always()
