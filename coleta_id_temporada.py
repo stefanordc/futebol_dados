@@ -19,7 +19,7 @@ from teste_pode_apagar import (
 # =============================================================================
 # CONFIGURAÇÃO — INFORME AQUI A URL DA PRIMEIRA TEMPORADA NO SOFASCORE
 # =============================================================================
-URL_PRIMEIRA_TEMPORADA = "https://www.sofascore.com/pt/football/tournament/mexico/liga-mx-apertura/11621#id:6305"
+URL_PRIMEIRA_TEMPORADA = "https://www.sofascore.com/pt/football/tournament/turkey/trendyol-super-lig/52#id:6673"
 
 # Opcionais (deixe None para detectar automaticamente)
 NOME_CAMPEONATO: str | None = None
