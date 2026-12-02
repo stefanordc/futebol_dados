@@ -90,7 +90,7 @@ DEFAULT_RCLONE_REMOTE = "futebol_drive:"
 
 KEEP_LAST_N = 3
 MIN_VALID_SIZE_BYTES = 20 * 1024  # 20 KB mínimo de sanidade
-BACKUP_NAME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_bigquery\.tar\.gz$")
+BACKUP_NAME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(_bigquery\.tar|\.sql)\.gz$")
 CONFIG_FILES_TO_INCLUDE = ("campeonatos.json", "clubes.json")
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
