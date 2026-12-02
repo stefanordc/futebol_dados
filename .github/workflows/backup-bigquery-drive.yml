@@ -20,7 +20,7 @@ jobs:
   backup:
     name: Exportar BigQuery e enviar ao Google Drive
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 180
 
     steps:
       - name: Checkout do repositório
