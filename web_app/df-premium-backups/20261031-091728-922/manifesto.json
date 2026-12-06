@@ -1,0 +1,14 @@
+﻿{
+    "projeto":  "C:\\Users\\stefano.faria\\Desktop\\analise_dados\\dados_futebol\\jogos_ogol\\web_app",
+    "criadoEm":  "2026-10-31T09:17:28.9281809-03:00",
+    "arquivos":  [
+                     "templates\\club.html",
+                     "templates\\clubes.html",
+                     "templates\\directory.html",
+                     "templates\\entity.html",
+                     "templates\\index.html",
+                     "templates\\league.html",
+                     "templates\\match.html",
+                     "templates\\stats.html"
+                 ]
+}

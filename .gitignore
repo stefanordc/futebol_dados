@@ -1,0 +1,20 @@
+# Credenciais e ambiente
+.env
+.env.*
+env
+
+# Python / ambiente virtual
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Caches locais do web_app
+web_app/.bq_cache/
+web_app/.img_cache/
+
+# Editor / SO
+.vscode/
+.DS_Store
+Thumbs.db

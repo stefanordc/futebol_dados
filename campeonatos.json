@@ -1,0 +1,856 @@
+{
+    "325": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/brazil/brasileirao-serie-a/",
+        "campeonato": "Brasileiro",
+        "pais": "Brasil",
+        "divisao": 1,
+        "87678": "2026"
+    },
+    "17": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/england/premier-league/",
+        "campeonato": "Inglês",
+        "pais": "Inglaterra",
+        "divisao": 1,
+        "96668": "2026/2027"
+    },
+    "8": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/spain/laliga/",
+        "campeonato": "Espanhol",
+        "pais": "Espanha",
+        "divisao": 1,
+        "97268": "2026/2027"
+    },
+    "23": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/italy/serie-a/",
+        "campeonato": "Italiano",
+        "pais": "Itália",
+        "divisao": 1,
+        "95836": "2026/2027"
+    },
+    "35": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/germany/bundesliga/",
+        "campeonato": "Alemão",
+        "pais": "Alemanha",
+        "divisao": 1,
+        "97464": "2026/2027"
+    },
+    "34": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/france/ligue-1/",
+        "campeonato": "Ligue 1",
+        "pais": "França",
+        "divisao": 1,
+        "96127": "2026/2027"
+    },
+    "238": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/portugal/liga-portugal-betclic/",
+        "campeonato": "Português",
+        "pais": "Portugal",
+        "divisao": 1,
+        "97436": "2026/2027"
+    },
+    "37": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/netherlands/eredivisie/",
+        "campeonato": "Holandês",
+        "pais": "Holanda",
+        "divisao": 1,
+        "96143": "2026/2027"
+    },
+    "38": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/belgium/pro-league/",
+        "campeonato": "Belga",
+        "pais": "Bélgica",
+        "divisao": 1,
+        "96616": "2026/2027"
+    },
+    "20": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/norway/eliteserien/",
+        "campeonato": "Norueguês",
+        "pais": "Noruega",
+        "divisao": 1,
+        "87809": "2026"
+    },
+    "242": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/usa/mls/",
+        "campeonato": "MLS",
+        "pais": "Estados Unidos",
+        "divisao": 1,
+        "86668": "2026"
+    },
+    "11621": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/mexico/liga-mx-apertura/",
+        "campeonato": "Mexicano, Apertura",
+        "pais": "México",
+        "divisao": 1,
+        "96191": "2026/2027"
+    },
+    "11620": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/mexico/liga-mx-clausura/",
+        "campeonato": "Mexicano, Clausura",
+        "pais": "México",
+        "divisao": 1,
+        "87699": "2025/2026"
+    },
+    "52": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/turkey/trendyol-super-lig/",
+        "campeonato": "Turco",
+        "pais": "Turquia",
+        "divisao": 1,
+        "98080": "2026/2027"
+    },
+    "39": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/denmark/superliga/",
+        "campeonato": "Dinamarquês",
+        "pais": "Dinamarca",
+        "divisao": 1,
+        "95785": "2026/2027"
+    },
+    "40": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/sweden/allsvenskan/",
+        "campeonato": "Sueco",
+        "pais": "Suécia",
+        "divisao": 1,
+        "87925": "2026"
+    },
+    "215": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/switzerland/super-league/",
+        "campeonato": "Suíço",
+        "pais": "Suíça",
+        "divisao": 1,
+        "96589": "2026/2027"
+    },
+    "218": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/ukraine/premier-league/",
+        "campeonato": "Ucraniano",
+        "pais": "Ucrânia",
+        "divisao": 1,
+        "97214": "2026/2027"
+    },
+    "45": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/austria/bundesliga/",
+        "campeonato": "Austríaco",
+        "pais": "Áustria",
+        "divisao": 1,
+        "97043": "2026/2027"
+    },
+    "196": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/japan/j1-league/",
+        "campeonato": "Japonês",
+        "pais": "Japão",
+        "divisao": 1,
+        "96370": "2027"
+    },
+    "410": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/south-korea/k-league-1/",
+        "campeonato": "Coreano",
+        "pais": "Coreia do Sul",
+        "divisao": 1,
+        "88606": "2026"
+    },
+    "203": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/russia/premier-liga/",
+        "campeonato": "Russo",
+        "pais": "Rússia",
+        "divisao": 1,
+        "97023": "2026/2027"
+    },
+    "955": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/saudi-arabia/saudi-pro-league/",
+        "campeonato": "Árabe",
+        "pais": "Arábia Saudita",
+        "divisao": 1,
+        "99275": "2026/2027"
+    },
+    "155": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/argentina/liga-profesional-de-futbol/",
+        "campeonato": "Argentino",
+        "pais": "Argentina",
+        "divisao": 1,
+        "87913": "2026"
+    },
+    "278": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/uruguay/primera-division/",
+        "campeonato": "Uruguaio",
+        "pais": "Uruguai",
+        "divisao": 1,
+        "6885": "2013/2014",
+        "8744": "2014/2015",
+        "10682": "2015/2016",
+        "12229": "2016",
+        "12892": "2017",
+        "16062": "2018",
+        "22581": "2019",
+        "27395": "2020/2021",
+        "36546": "2021",
+        "40536": "2022",
+        "48634": "2023",
+        "58264": "2024",
+        "71306": "2025",
+        "89288": "2026"
+    },
+    "11540": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/paraguay/primera-division-apertura/",
+        "campeonato": "Paraguaio, Apertura",
+        "pais": "Paraguai",
+        "divisao": 1,
+        "87238": "2026"
+    },
+    "11541": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/paraguay/primera-division-clausura/",
+        "campeonato": "Paraguaio, Clausura",
+        "pais": "Paraguai",
+        "divisao": 1,
+        "87613": "2026"
+    },
+    "11653": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/chile/primera-division/",
+        "campeonato": "Chileno",
+        "pais": "Chile",
+        "divisao": 1,
+        "88493": "2026"
+    },
+    "11539": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/colombia/primera-a-apertura/",
+        "campeonato": "Colombiano, Apertura",
+        "pais": "Colômbia",
+        "divisao": 1,
+        "88503": "2026"
+    },
+    "11536": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/colombia/primera-a-clausura/",
+        "campeonato": "Colombiano, Clausura",
+        "pais": "Colômbia",
+        "divisao": 1,
+        "77825": "2025"
+    },
+    "328": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/italy/coppa-italia/",
+        "campeonato": "Copa da Itália",
+        "pais": "Itália",
+        "divisao": 1,
+        "97028": "2026/2027"
+    },
+    "341": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/italy/supercoppa-italiana/",
+        "campeonato": "Supercopa da Itália",
+        "pais": "Itália",
+        "divisao": 1,
+        "105746": "2026/2027"
+    },
+    "217": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/germany/dfb-pokal/",
+        "campeonato": "Copa da Alemanha",
+        "pais": "Alemanha",
+        "divisao": 1,
+        "95860": "2026/2027"
+    },
+    "799": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/germany/super-cup/",
+        "campeonato": "Supercopa da Alemanha",
+        "pais": "Alemanha",
+        "divisao": 1,
+        "95403": "2026/2027"
+    },
+    "335": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/france/coupe-de-france/",
+        "campeonato": "Copa da França",
+        "pais": "França",
+        "divisao": 1,
+        "107644": "2026/2027"
+    },
+    "339": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/france/trophee-des-champions/",
+        "campeonato": "Supercopa da França",
+        "pais": "França",
+        "divisao": 1,
+        "95812": "2026/2027"
+    },
+    "330": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/netherlands/knvb-beker/",
+        "campeonato": "Copa da Holanda",
+        "pais": "Holanda",
+        "divisao": 1,
+        "100342": "2026/2027"
+    },
+    "340": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/netherlands/johan-cruijff-schaal/",
+        "campeonato": "Supercopa da Holanda",
+        "pais": "Holanda",
+        "divisao": 1,
+        "95430": "2026/2027"
+    },
+    "336": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/portugal/taca-de-portugal/",
+        "campeonato": "Copa de Portugal",
+        "pais": "Portugal",
+        "divisao": 1,
+        "100051": "2026/2027"
+    },
+    "327": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/portugal/taca-da-liga/",
+        "campeonato": "Copa da Liga Portuguesa",
+        "pais": "Portugal",
+        "divisao": 1,
+        "98066": "2026/2027"
+    },
+    "345": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/portugal/supertaca/",
+        "campeonato": "Supercopa de Portugal",
+        "pais": "Portugal",
+        "divisao": 1,
+        "97571": "2026/2027"
+    },
+    "326": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/belgium/belgian-cup/",
+        "campeonato": "Copa Bélgica",
+        "pais": "Bélgica",
+        "divisao": 1,
+        "101839": "2026/2027"
+    },
+    "338": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/belgium/belgian-super-cup/",
+        "campeonato": "Supercopa da Bélgica",
+        "pais": "Bélgica",
+        "divisao": 1,
+        "96554": "2026/2027"
+    },
+    "29": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/norway/nm-cup/",
+        "campeonato": "Copa da Noruega",
+        "pais": "Noruega",
+        "divisao": 1,
+        "97020": "2027"
+    },
+    "2103": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/mexico/trofeo-de-campeon-de-campeones/",
+        "campeonato": "Copa Campeão dos Campeões",
+        "pais": "México",
+        "divisao": 1,
+        "95485": "2026"
+    },
+    "96": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/turkey/turkiye-kupasi/",
+        "campeonato": "Copa da Turquia",
+        "pais": "Turquia",
+        "divisao": 1,
+        "102204": "2026/2027"
+    },
+    "505": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/turkey/tff-super-kupa/",
+        "campeonato": "Supercopa da Turquia",
+        "pais": "Turquia",
+        "divisao": 1,
+        "86690": "2025/2026"
+    },
+    "76": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/denmark/oddset-pokalen/",
+        "campeonato": "Copa da Dinamarca",
+        "pais": "Dinamarca",
+        "divisao": 1,
+        "97532": "2026/2027"
+    },
+    "80": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/sweden/svenska-cupen/",
+        "campeonato": "Copa da Suécia",
+        "pais": "Suécia",
+        "divisao": 1,
+        "94246": "2026/2027"
+    },
+    "399": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/switzerland/schweizer-cup/",
+        "campeonato": "Copa da Suíça",
+        "pais": "Suíça",
+        "divisao": 1,
+        "97472": "2026/2027"
+    },
+    "312": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/ukraine/ukraine-cup/",
+        "campeonato": "Copa da Ucrânia",
+        "pais": "Ucrânia",
+        "divisao": 1,
+        "100854": "2026/2027"
+    },
+    "445": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/austria/ofb-cup/",
+        "campeonato": "Copa da Áustria",
+        "pais": "Áustria",
+        "divisao": 1,
+        "96965": "2026/2027"
+    },
+    "101": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/japan/j-league-cup/",
+        "campeonato": "Copa do Japão",
+        "pais": "Japão",
+        "divisao": 1,
+        "97720": "2026"
+    },
+    "323": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/japan/emperor-cup/",
+        "campeonato": "Copa do Imperador",
+        "pais": "Japão",
+        "divisao": 1,
+        "96180": "2026"
+    },
+    "393": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/japan/japanese-super-cup/",
+        "campeonato": "Supercopa do Japão",
+        "pais": "Japão",
+        "divisao": 1,
+        "69857": "2025/2026"
+    },
+    "615": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/south-korea/korean-cup/",
+        "campeonato": "Copa da Coreia do Sul",
+        "pais": "Coreia do Sul",
+        "divisao": 1,
+        "96111": "2026"
+    },
+    "32144": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/south-korea/k-league-super-cup/",
+        "campeonato": "Supercopa da Coreia do Sul",
+        "pais": "Coreia do Sul",
+        "divisao": 1,
+        "89128": "2026"
+    },
+    "91": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/russia/russian-cup/",
+        "campeonato": "Copa da Rússia",
+        "pais": "Rússia",
+        "divisao": 1,
+        "97085": "2026/2027"
+    },
+    "397": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/russia/russian-supercup/",
+        "campeonato": "Supercopa da Rússia",
+        "pais": "Rússia",
+        "divisao": 1,
+        "97129": "2026/2027"
+    },
+    "2058": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/saudi-arabia/kings-cup/",
+        "campeonato": "Copa da Arábia",
+        "pais": "Arábia Saudita",
+        "divisao": 1,
+        "95444": "2026/2027"
+    },
+    "2119": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/saudi-arabia/saudi-super-cup/",
+        "campeonato": "Supercopa da Arábia",
+        "pais": "Arábia Saudita",
+        "divisao": 1,
+        "106669": "2026/2027"
+    },
+    "406": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/peru/liga-1/",
+        "campeonato": "Peruano",
+        "pais": "Peru",
+        "divisao": 1,
+        "88529": "2026"
+    },
+    "231": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/venezuela/primera-division/",
+        "campeonato": "Venezuelano",
+        "pais": "Venezuela",
+        "divisao": 1,
+        "88538": "2026"
+    },
+    "16736": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/bolivia/division-profesional/",
+        "campeonato": "Boliviano",
+        "pais": "Bolívia",
+        "92509": "2026"
+    },
+    "384": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/south-america/conmebol-libertadores/",
+        "campeonato": "Libertadores",
+        "pais": "América do Sul",
+        "87760": "2026"
+    },
+    "480": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/south-america/conmebol-sudamericana/",
+        "campeonato": "Sul-Americana",
+        "pais": "América do Sul",
+        "87770": "2026"
+    },
+    "490": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/south-america/conmebol-recopa/",
+        "campeonato": "Recopa Sul-Americana",
+        "pais": "América do Sul",
+        "87761": "2026"
+    },
+    "7": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/europe/uefa-champions-league/",
+        "campeonato": "Liga dos Campeões",
+        "pais": "Europa",
+        "96518": "2026/2027"
+    },
+    "679": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/europe/uefa-europa-league/",
+        "campeonato": "Europa League",
+        "pais": "Europa",
+        "divisao": 1,
+        "96522": "2026/2027"
+    },
+    "17015": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/europe/uefa-europa-conference-league/",
+        "campeonato": "Conference League",
+        "pais": "Europa",
+        "divisao": 1,
+        "96529": "2026/2027"
+    },
+    "465": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/europe/uefa-super-cup/",
+        "campeonato": "Supercopa da Europa",
+        "pais": "Europa",
+        "divisao": 1,
+        "95511": "2026/2027"
+    },
+    "463": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/asia/afc-champions-league/",
+        "campeonato": "Liga dos Campeões da Ásia",
+        "pais": "Ásia",
+        "divisao": 1,
+        "99217": "2026/2027"
+    },
+    "11454": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/north-central-america/campeones-cup/",
+        "campeonato": "Copa dos Campeões",
+        "pais": "América Central e do Norte",
+        "divisao": 1,
+        "99379": "2026"
+    },
+    "498": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/north-central-america/concacaf-champions-cup/",
+        "campeonato": "Copa dos Campeões da CONCACAF",
+        "pais": "América Central e do Norte",
+        "divisao": 1,
+        "87494": "2026"
+    },
+    "13783": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/north-central-america/leagues-cup/",
+        "campeonato": "Leagues Cup",
+        "pais": "América Central e do Norte",
+        "divisao": 1,
+        "91033": "2026"
+    },
+    "373": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/brazil/copa-do-brasil/",
+        "campeonato": "Copa do Brasil",
+        "pais": "Brasil",
+        "divisao": 1,
+        "89353": "2026"
+    },
+    "19": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/england/fa-cup/",
+        "campeonato": "Copa da Inglaterra",
+        "pais": "Inglaterra",
+        "divisao": 1,
+        "102079": "2026/2027"
+    },
+    "21": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/england/efl-cup/",
+        "campeonato": "Copa da Liga Inglesa",
+        "pais": "Inglaterra",
+        "divisao": 1,
+        "96185": "2026/2027"
+    },
+    "346": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/england/community-shield/",
+        "campeonato": "Supercopa da Inglaterra",
+        "pais": "Inglaterra",
+        "divisao": 1,
+        "95402": "2026/2027"
+    },
+    "14602": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/brazil/supercopa-do-brasil/",
+        "campeonato": "Supercopa do Brasil",
+        "pais": "Brasil",
+        "divisao": 1,
+        "88072": "2026"
+    },
+    "329": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/spain/copa-del-rey/",
+        "campeonato": "Copa do Rei",
+        "pais": "Espanha",
+        "divisao": 1,
+        "104108": "2026/2027"
+    },
+    "213": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/spain/supercopa-de-espana/",
+        "campeonato": "Supercopa de España",
+        "pais": "Espanha",
+        "divisao": 1,
+        "97380": "2027"
+    },
+    "1024": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/argentina/copa-argentina/",
+        "campeonato": "Copa da Argentina",
+        "pais": "Argentina",
+        "divisao": 1,
+        "88177": "2026"
+    },
+    "1618": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/argentina/supercopa-argentina/",
+        "campeonato": "Supercopa da Argentina",
+        "pais": "Argentina",
+        "divisao": 1,
+        "98654": "2026"
+    },
+    "18436": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/argentina/trofeo-de-campeones-de-la-liga-profesional/",
+        "campeonato": "Campeões da Liga Profesional",
+        "pais": "Argentina",
+        "divisao": 1,
+        "87606": "2025"
+    },
+    "19841": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/argentina/supercopa-internacional/",
+        "campeonato": "Supercopa Internacional",
+        "pais": "Argentina",
+        "divisao": 1,
+        "103857": "2026"
+    },
+    "18877": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/uruguay/copa-uruguay/",
+        "campeonato": "Copa do Uruguai",
+        "pais": "Uruguai",
+        "divisao": 1,
+        "101215": "2026"
+    },
+    "11705": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/uruguay/supercopa-uruguaya/",
+        "campeonato": "Supercopa do Uruguai",
+        "pais": "Uruguai",
+        "divisao": 1,
+        "89198": "2026"
+    },
+    "31832": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/uruguay/copa-de-la-liga/",
+        "campeonato": "Copa da Liga Uruguaia",
+        "pais": "Uruguai",
+        "divisao": 1,
+        "88280": "2026"
+    },
+    "13614": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/paraguay/copa-paraguay/",
+        "campeonato": "Copa do Paraguai",
+        "pais": "Paraguai",
+        "divisao": 1,
+        "98037": "2026"
+    },
+    "18415": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/paraguay/supercopa-paraguay/",
+        "campeonato": "Supercopa do Paraguai",
+        "pais": "Paraguai",
+        "divisao": 1,
+        "86978": "2025"
+    },
+    "35067": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/peru/copa-de-la-liga/",
+        "campeonato": "Copa da Liga Peruana",
+        "pais": "Peru",
+        "divisao": 1,
+        "95197": "2026"
+    },
+    "10528": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/venezuela/copa-venezuela/",
+        "campeonato": "Copa da Venezuela",
+        "pais": "Venezuela",
+        "divisao": 1,
+        "96884": "2026"
+    },
+    "25187": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/venezuela/supercopa-venezuela/",
+        "campeonato": "Supercopa da Venezuela",
+        "pais": "Venezuela",
+        "divisao": 1,
+        "72524": "2025"
+    },
+    "19891": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/bolivia/copa-division-profesional/",
+        "campeonato": "Copa da Bolivia",
+        "pais": "Bolívia",
+        "divisao": 1,
+        "100356": "2026"
+    },
+    "133": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/south-america/copa-america/",
+        "campeonato": "Copa América",
+        "pais": "América do Sul",
+        "divisao": 1,
+        "57114": "2024"
+    },
+    "295": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/south-america/world-championship-qual-conmebol/",
+        "campeonato": "Eliminatórias América do Sul",
+        "pais": "América do Sul",
+        "divisao": 1,
+        "53820": "2026"
+    },
+    "32832": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/world/fifa-series/",
+        "campeonato": "FIFA Series",
+        "pais": "Mundo",
+        "divisao": 1,
+        "91220": "2026"
+    },
+    "20708": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/world/uefa-conmebol-club-challenge/",
+        "campeonato": "Desafio de Clubes UEFA-Conmebol",
+        "pais": "Mundo",
+        "divisao": 1,
+        "52877": "2023"
+    },
+    "140": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/north-central-america/concacaf-gold-cup/",
+        "campeonato": "Copa Ouro",
+        "pais": "América Central e do Norte",
+        "divisao": 1,
+        "10238": "2015",
+        "13258": "2017",
+        "23156": "2019",
+        "36683": "2021",
+        "50492": "2023",
+        "72840": "2025"
+    },
+    "14100": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/north-central-america/concacaf-nations-league/",
+        "campeonato": "CONCACAF Nations League",
+        "pais": "América Central e do Norte",
+        "divisao": 1,
+        "25273": "2019/2020",
+        "41713": "2022/2023",
+        "53046": "2023/2024",
+        "61662": "2024/2025",
+        "99469": "2026/2027"
+    },
+    "14": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/north-central-america/world-championship-qual-concacaf/",
+        "campeonato": "Eliminatórias CONCACAF",
+        "pais": "América Central e do Norte",
+        "divisao": 1,
+        "3358": "2014",
+        "10191": "2018",
+        "29436": "2022",
+        "58146": "2025"
+    },
+    "10783": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/europe/uefa-nations-league/",
+        "campeonato": "UEFA Nations League",
+        "pais": "Europa",
+        "divisao": 1,
+        "16000": "2018/2019",
+        "27595": "2020/2021",
+        "40128": "2022/2023",
+        "58337": "2024/2025",
+        "89945": "2026/2027"
+    },
+    "1": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/europe/european-championship/",
+        "campeonato": "Eurocopa",
+        "pais": "Europa",
+        "divisao": 1,
+        "11098": "2016",
+        "26542": "2021",
+        "56953": "2024"
+    },
+    "11": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/europe/world-championship-qual-uefa/",
+        "campeonato": "Eliminatórias UEFA",
+        "pais": "Europa",
+        "divisao": 1,
+        "3657": "2014",
+        "10585": "2018",
+        "35021": "2022",
+        "69427": "2026"
+    },
+    "851": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/world/int-friendly-games/",
+        "campeonato": "Amistoso",
+        "pais": "Mundo",
+        "divisao": 1,
+        "7504": "2014",
+        "9642": "2015",
+        "11099": "2016",
+        "12794": "2017",
+        "15612": "2018",
+        "20022": "2019",
+        "26914": "2020",
+        "35187": "2021",
+        "40241": "2022",
+        "47776": "2023",
+        "57198": "2024",
+        "69580": "2025",
+        "69578": "2025",
+        "87155": "2026"
+    },
+    "16": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/world/world-championship/",
+        "campeonato": "Copa do Mundo",
+        "pais": "Mundo",
+        "divisao": 1,
+        "7528": "2014",
+        "15586": "2018",
+        "41087": "2022",
+        "58210": "2026"
+    },
+    "10618": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/world/world-championship-qual-inter-confederation/",
+        "campeonato": "Eliminatórias Copa do Mundo",
+        "pais": "Mundo",
+        "divisao": 1,
+        "3358": "2014",
+        "15012": "2018",
+        "41103": "2022",
+        "86613": "2026"
+    },
+    "1295": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/world/emirates-cup/",
+        "campeonato": "Copa Emirates",
+        "pais": "Mundo",
+        "divisao": 1,
+        "8372": "2014",
+        "10316": "2015",
+        "13654": "2017",
+        "23671": "2019",
+        "41859": "2022",
+        "52707": "2023",
+        "65236": "2024",
+        "79027": "2025",
+        "97473": "2026"
+    },
+    "23674": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/world/fifa-intercontinental-cup/",
+        "campeonato": "Copa Intercontinental",
+        "pais": "Mundo",
+        "divisao": 1,
+        "67051": "2024/2025",
+        "78702": "2025/2026",
+        "101512": "2026/2027"
+    },
+    "357": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/world/club-world-championship/",
+        "campeonato": "Copa do Mundo de Clubes",
+        "pais": "Mundo",
+        "divisao": 1,
+        "6209": "2013/2014",
+        "9529": "2014/2015",
+        "11090": "2015/2016",
+        "12727": "2016/2017",
+        "15363": "2017/2018",
+        "18694": "2018/2019",
+        "26177": "2019/2020",
+        "35183": "2020/2021",
+        "39952": "2021/2022",
+        "48107": "2022/2023",
+        "54799": "2023/2024",
+        "69619": "2025"
+    },
+    "17034": {
+        "link_base": "https://www.sofascore.com/pt/football/tournament/world/arab-cup/",
+        "campeonato": "Copa Árabe",
+        "pais": "Mundo",
+        "divisao": 1,
+        "37250": "2021",
+        "76482": "2025"
+    }
+}
