@@ -151,22 +151,84 @@ def dump_postgres_gzip(dest_path: Path, logger: logging.Logger) -> int:
     return size
 
 
+RCLONE_COMMON_FLAGS = (
+    "--retries", "5",
+    "--retries-sleep", "20s",
+    "--low-level-retries", "10",
+    "--drive-pacer-min-sleep", "100ms",
+    "--drive-pacer-burst", "50",
+)
+RCLONE_RETRYABLE_HINTS = (
+    "rate_limit_exceeded",
+    "ratelimitexceeded",
+    "userratelimitexceeded",
+    "quota exceeded",
+    "error 403",
+    "error 429",
+    "500 internal",
+    "502 bad gateway",
+    "503 service unavailable",
+    "504 gateway timeout",
+    "connection reset",
+    "timeout",
+    "eof",
+)
+
+
+def _run_rclone_with_retry(
+    cmd_builder,
+    timeout: int,
+    logger: logging.Logger,
+    label: str,
+    max_attempts: int = 4,
+    backoffs: tuple[int, ...] = (45, 90, 150),
+) -> subprocess.CompletedProcess:
+    last_res: subprocess.CompletedProcess | None = None
+    for attempt in range(1, max_attempts + 1):
+        res = _run(cmd_builder(attempt), timeout=timeout)
+        if res.returncode == 0:
+            return res
+        last_res = res
+        low = (res.stderr or "").lower()
+        if attempt < max_attempts and any(h in low for h in RCLONE_RETRYABLE_HINTS):
+            wait_s = backoffs[min(attempt - 1, len(backoffs) - 1)]
+            logger.warning(
+                "%s falhou por erro transitorio/quota do Google Drive (tentativa %d/%d); aguardando %ds...",
+                label, attempt, max_attempts, wait_s,
+            )
+            time.sleep(wait_s)
+            continue
+        break
+    assert last_res is not None
+    return last_res
+
+
 def upload_and_verify(rclone_exe: str, local_path: Path, drive_name: str, expected_size: int, logger: logging.Logger) -> list[dict]:
     logger.info("Enviando '%s' (%.2f MB) para %s ...", drive_name, expected_size / (1024 * 1024), RCLONE_REMOTE)
-    up = _run(
-        [
+
+    def _copy_cmd(attempt: int) -> list[str]:
+        cmd = [
             rclone_exe, "copyto",
             str(local_path),
             f"{RCLONE_REMOTE}{drive_name}",
-            "--retries", "3",
-            "--low-level-retries", "5",
-        ],
-        timeout=900,
-    )
+            "--no-traverse",
+            "--drive-chunk-size", "64M",
+            *RCLONE_COMMON_FLAGS,
+        ]
+        if attempt == 1:
+            cmd.append("--no-check-dest")
+        return cmd
+
+    up = _run_rclone_with_retry(_copy_cmd, timeout=1800, logger=logger, label="rclone copyto")
     if up.returncode != 0:
         raise RuntimeError(f"rclone copyto falhou (exit {up.returncode}): {up.stderr.strip()}")
 
-    ls = _run([rclone_exe, "lsjson", RCLONE_REMOTE, "--files-only"], timeout=120)
+    ls = _run_rclone_with_retry(
+        lambda _attempt: [rclone_exe, "lsjson", RCLONE_REMOTE, "--files-only", *RCLONE_COMMON_FLAGS],
+        timeout=300,
+        logger=logger,
+        label="rclone lsjson",
+    )
     if ls.returncode != 0:
         raise RuntimeError(f"rclone lsjson falhou (exit {ls.returncode}): {ls.stderr.strip()}")
 
@@ -193,9 +255,16 @@ def prune_old_backups(rclone_exe: str, remote_files: list[dict], keep_last_n: in
 
     for old in to_delete:
         name = old["Name"]
-        dl = _run(
-            [rclone_exe, "deletefile", f"{RCLONE_REMOTE}{name}", "--drive-use-trash=false"],
-            timeout=120,
+        dl = _run_rclone_with_retry(
+            lambda _attempt, target=name: [
+                rclone_exe, "deletefile", f"{RCLONE_REMOTE}{target}",
+                "--drive-use-trash=false",
+                *RCLONE_COMMON_FLAGS,
+            ],
+            timeout=300,
+            logger=logger,
+            label=f"rclone deletefile ({name})",
+            max_attempts=3,
         )
         if dl.returncode != 0:
             logger.warning("Falha ao remover backup antigo '%s': %s", name, dl.stderr.strip())

@@ -11,6 +11,11 @@ on:
         required: false
         default: false
         type: boolean
+      somente_teste_drive:
+        description: "Apenas testar upload/remoção no Google Drive (pula exportação BigQuery)"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: backup-bigquery-drive
@@ -32,7 +37,7 @@ jobs:
           python-version: "3.12"
 
       - name: Instalar dependências Python
-        if: ${{ inputs.somente_teste_email != true }}
+        if: ${{ inputs.somente_teste_email != true && inputs.somente_teste_drive != true }}
         run: python -m pip install --upgrade pip httpx google-auth requests
 
       - name: Instalar rclone
@@ -53,10 +58,19 @@ jobs:
           mkdir -p "$HOME/.config/rclone"
           printf '%s\n' "$RCLONE_CONF" > "$HOME/.config/rclone/rclone.conf"
           chmod 600 "$HOME/.config/rclone/rclone.conf"
+          if ! grep -Eq '^[[:space:]]*client_id[[:space:]]*=[[:space:]]*[^[:space:]]+' "$HOME/.config/rclone/rclone.conf"; then
+            echo "::warning::Secret RCLONE_CONF está usando o client_id compartilhado do rclone (projeto 202264815644), sujeito a 403 RATE_LIMIT_EXCEEDED e limitação severa em 01/04/2027. Rode ./configurar_rclone_drive.sh para migrar para um client_id próprio no GCP."
+          fi
+
+      - name: Testar conexão Google Drive (somente_teste_drive)
+        if: ${{ inputs.somente_teste_drive == true }}
+        env:
+          RCLONE_REMOTE: "futebol_drive:"
+        run: python -u backup_bigquery_drive.py --testar-drive
 
       - name: Executar backup BigQuery -> Google Drive
         id: backup_step
-        if: ${{ inputs.somente_teste_email != true }}
+        if: ${{ inputs.somente_teste_email != true && inputs.somente_teste_drive != true }}
         env:
           GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
           BQ_PROJECT_ID: "futebol-515411"
@@ -71,7 +85,7 @@ jobs:
           python -u backup_bigquery_drive.py
 
       - name: Enviar e-mail de notificação (sucesso ou erro)
-        if: always()
+        if: ${{ always() && inputs.somente_teste_drive != true }}
         env:
           GMAIL_USER: "stefanobrunofaria@gmail.com"
           EMAIL_TO: "stefanobrunofaria@gmail.com"

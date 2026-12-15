@@ -536,6 +536,94 @@ def criar_pacote_backup(
     return {"size": size, "manifest": manifest}
 
 
+RCLONE_COMMON_FLAGS = (
+    "--retries", "5",
+    "--retries-sleep", "20s",
+    "--low-level-retries", "10",
+    "--drive-pacer-min-sleep", "100ms",
+    "--drive-pacer-burst", "50",
+)
+RCLONE_RETRYABLE_HINTS = (
+    "rate_limit_exceeded",
+    "ratelimitexceeded",
+    "userratelimitexceeded",
+    "quota exceeded",
+    "error 403",
+    "error 429",
+    "500 internal",
+    "502 bad gateway",
+    "503 service unavailable",
+    "504 gateway timeout",
+    "connection reset",
+    "timeout",
+    "eof",
+)
+_WARNED_SHARED_CLIENT_ID = False
+
+
+def _is_rclone_retryable(stderr: str) -> bool:
+    low = (stderr or "").lower()
+    return any(hint in low for hint in RCLONE_RETRYABLE_HINTS)
+
+
+def _warn_if_shared_client_id(stderr: str, logger: logging.Logger) -> None:
+    global _WARNED_SHARED_CLIENT_ID
+    if _WARNED_SHARED_CLIENT_ID:
+        return
+    low = (stderr or "").lower()
+    if "shared google drive client_id" in low or "202264815644" in low:
+        _WARNED_SHARED_CLIENT_ID = True
+        logger.warning(
+            "O remote rclone está usando o client_id compartilhado do rclone (projeto 202264815644), "
+            "sujeito a erros 403 RATE_LIMIT_EXCEEDED e limitação severa a partir de 01/04/2027. "
+            "Execute ./configurar_rclone_drive.sh para configurar um client_id próprio no projeto GCP futebol-515411."
+        )
+
+
+def _run_rclone_with_retry(
+    cmd_builder,
+    timeout: int,
+    logger: logging.Logger,
+    label: str,
+    max_attempts: int = 4,
+    backoffs: tuple[int, ...] = (45, 90, 150),
+) -> subprocess.CompletedProcess:
+    last_res: subprocess.CompletedProcess | None = None
+    for attempt in range(1, max_attempts + 1):
+        cmd = cmd_builder(attempt)
+        try:
+            res = _run(cmd, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            if attempt < max_attempts:
+                wait_s = backoffs[min(attempt - 1, len(backoffs) - 1)]
+                logger.warning(
+                    "%s excedeu timeout de %ds (tentativa %d/%d); aguardando %ds para nova tentativa...",
+                    label, timeout, attempt, max_attempts, wait_s,
+                )
+                time.sleep(wait_s)
+                continue
+            raise RuntimeError(f"{label} excedeu timeout de {timeout}s após {max_attempts} tentativas.") from exc
+
+        _warn_if_shared_client_id(res.stderr, logger)
+        if res.returncode == 0:
+            return res
+
+        last_res = res
+        if attempt < max_attempts and _is_rclone_retryable(res.stderr):
+            wait_s = backoffs[min(attempt - 1, len(backoffs) - 1)]
+            logger.warning(
+                "%s falhou por erro transitório/quota do Google Drive (tentativa %d/%d, exit %d); "
+                "aguardando %ds para cruzar a janela de cota por minuto...",
+                label, attempt, max_attempts, res.returncode, wait_s,
+            )
+            time.sleep(wait_s)
+            continue
+        break
+
+    assert last_res is not None
+    return last_res
+
+
 def upload_and_verify(
     rclone_exe: str,
     rclone_remote: str,
@@ -545,20 +633,40 @@ def upload_and_verify(
     logger: logging.Logger,
 ) -> list[dict[str, Any]]:
     logger.info("Enviando '%s' (%.2f MB) para %s ...", drive_name, expected_size / (1024 * 1024), rclone_remote)
-    up = _run(
-        [
+
+    def _copy_cmd(attempt: int) -> list[str]:
+        cmd = [
             rclone_exe, "copyto",
             str(local_path),
             f"{rclone_remote}{drive_name}",
-            "--retries", "3",
-            "--low-level-retries", "5",
-        ],
-        timeout=900,
+            "--no-traverse",
+            "--drive-chunk-size", "64M",
+            *RCLONE_COMMON_FLAGS,
+        ]
+        # Nome do arquivo tem timestamp único: pula listagem prévia na 1ª tentativa;
+        # em retries mantém verificação para não duplicar arquivo já enviado.
+        if attempt == 1:
+            cmd.append("--no-check-dest")
+        return cmd
+
+    up = _run_rclone_with_retry(
+        _copy_cmd,
+        timeout=1800,
+        logger=logger,
+        label="rclone copyto",
     )
     if up.returncode != 0:
         raise RuntimeError(f"rclone copyto falhou (exit {up.returncode}): {up.stderr.strip()}")
 
-    ls = _run([rclone_exe, "lsjson", rclone_remote, "--files-only"], timeout=120)
+    ls = _run_rclone_with_retry(
+        lambda _attempt: [
+            rclone_exe, "lsjson", rclone_remote, "--files-only",
+            *RCLONE_COMMON_FLAGS,
+        ],
+        timeout=300,
+        logger=logger,
+        label="rclone lsjson",
+    )
     if ls.returncode != 0:
         raise RuntimeError(f"rclone lsjson falhou (exit {ls.returncode}): {ls.stderr.strip()}")
 
@@ -595,9 +703,16 @@ def prune_old_backups(
     removidos: list[str] = []
     for old in to_delete:
         name = old["Name"]
-        dl = _run(
-            [rclone_exe, "deletefile", f"{rclone_remote}{name}", "--drive-use-trash=false"],
-            timeout=120,
+        dl = _run_rclone_with_retry(
+            lambda _attempt, target=name: [
+                rclone_exe, "deletefile", f"{rclone_remote}{target}",
+                "--drive-use-trash=false",
+                *RCLONE_COMMON_FLAGS,
+            ],
+            timeout=300,
+            logger=logger,
+            label=f"rclone deletefile ({name})",
+            max_attempts=3,
         )
         if dl.returncode != 0:
             logger.warning("Falha ao remover backup antigo '%s': %s", name, dl.stderr.strip())
@@ -605,6 +720,41 @@ def prune_old_backups(
             removidos.append(name)
             logger.info("Backup antigo removido permanentemente: %s", name)
     return removidos
+
+
+def testar_conexao_drive(rclone_remote: str, logger: logging.Logger) -> int:
+    logger.info("=== Testando conexão e upload no Google Drive (%s) ===", rclone_remote)
+    rclone_exe = find_rclone()
+    stamp = datetime.now(BRASILIA_TZ).strftime("%Y-%m-%d_%H-%M-%S")
+    probe_name = f".rclone_probe_{stamp}.txt"
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="futebol_drive_probe_"))
+    probe_file = tmp_dir / probe_name
+    try:
+        payload = f"probe ok {stamp}\n".encode("utf-8")
+        probe_file.write_bytes(payload)
+        upload_and_verify(rclone_exe, rclone_remote, probe_file, probe_name, len(payload), logger)
+
+        dl = _run_rclone_with_retry(
+            lambda _attempt: [
+                rclone_exe, "deletefile", f"{rclone_remote}{probe_name}",
+                "--drive-use-trash=false",
+                *RCLONE_COMMON_FLAGS,
+            ],
+            timeout=300,
+            logger=logger,
+            label=f"rclone deletefile ({probe_name})",
+            max_attempts=3,
+        )
+        if dl.returncode != 0:
+            logger.warning("Arquivo de teste '%s' não pôde ser removido: %s", probe_name, dl.stderr.strip())
+        else:
+            logger.info("Arquivo de teste removido com sucesso: %s", probe_name)
+
+        logger.info("=== Teste de conexão Google Drive concluído com sucesso ===")
+        return 0
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
@@ -849,12 +999,15 @@ def main() -> int:
     parser.add_argument("--restaurar", default="", help="Caminho de um arquivo *_bigquery.tar.gz para restaurar no BigQuery")
     parser.add_argument("--enviar-email", action="store_true", help="Envia e-mail com o resultado do último backup")
     parser.add_argument("--testar-email", action="store_true", help="Envia um e-mail de teste rápido para validar SMTP")
+    parser.add_argument("--testar-drive", action="store_true", help="Testa upload, verificação e remoção de arquivo pequeno no Drive")
     args = parser.parse_args()
 
     logger = setup_logging()
 
     if args.testar_email:
         return enviar_email_notificacao(logger, modo_teste=True)
+    if args.testar_drive:
+        return testar_conexao_drive(args.remote, logger)
     if args.enviar_email:
         return enviar_email_notificacao(logger, modo_teste=False)
     if args.restaurar:
