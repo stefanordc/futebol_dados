@@ -204,10 +204,10 @@ def obter_metricas_coletivas_avancadas(
             j.campeonato,
             j.pais,
             j.divisao,
-            IF(a.id_clube = j.id_mandante, j.gols_mandante, j.gols_visitante) AS gp,
-            IF(a.id_clube = j.id_mandante, j.gols_visitante, j.gols_mandante) AS gc,
+            CASE WHEN a.id_clube = j.id_mandante THEN j.gols_mandante ELSE j.gols_visitante END AS gp,
+            CASE WHEN a.id_clube = j.id_mandante THEN j.gols_visitante ELSE j.gols_mandante END AS gc,
             CASE
-              WHEN IF(a.id_clube = j.id_mandante, j.gols_mandante, j.gols_visitante) > IF(a.id_clube = j.id_mandante, j.gols_visitante, j.gols_mandante) THEN 3
+              WHEN (CASE WHEN a.id_clube = j.id_mandante THEN j.gols_mandante ELSE j.gols_visitante END) > (CASE WHEN a.id_clube = j.id_mandante THEN j.gols_visitante ELSE j.gols_mandante END) THEN 3
               WHEN j.gols_mandante = j.gols_visitante THEN 1
               ELSE 0
             END AS pts,
@@ -248,41 +248,42 @@ def obter_metricas_coletivas_avancadas(
         ec_agg AS (
           SELECT
             id_clube,
-            ARRAY_AGG(id_campeonato ORDER BY data_partida DESC LIMIT 1)[OFFSET(0)] AS id_campeonato,
-            ARRAY_AGG(campeonato ORDER BY data_partida DESC LIMIT 1)[OFFSET(0)] AS campeonato,
-            ARRAY_AGG(pais ORDER BY data_partida DESC LIMIT 1)[OFFSET(0)] AS pais_liga,
-            ARRAY_AGG(divisao ORDER BY data_partida DESC LIMIT 1)[OFFSET(0)] AS divisao,
+            list(id_campeonato ORDER BY data_partida DESC)[1] AS id_campeonato,
+            list(campeonato ORDER BY data_partida DESC)[1] AS campeonato,
+            list(pais ORDER BY data_partida DESC)[1] AS pais_liga,
+            list(divisao ORDER BY data_partida DESC)[1] AS divisao,
             COUNT(*) AS jogos,
-            COUNTIF(gp > gc) AS vitorias,
-            COUNTIF(gp = gc) AS empates,
-            COUNTIF(gp < gc) AS derrotas,
+            COUNT(*) FILTER (WHERE gp > gc) AS vitorias,
+            COUNT(*) FILTER (WHERE gp = gc) AS empates,
+            COUNT(*) FILTER (WHERE gp < gc) AS derrotas,
             SUM(pts) AS pontos,
             SUM(gp) AS gols_pro,
             SUM(gc) AS gols_contra,
             -- xG só contabilizado em jogos onde xG foi registrado
-            COUNTIF(xg_pro IS NOT NULL) AS jogos_xg,
-            SUM(IF(xg_pro IS NOT NULL, gp, 0)) AS gp_com_xg,
+            COUNT(*) FILTER (WHERE xg_pro IS NOT NULL) AS jogos_xg,
+            SUM(CASE WHEN xg_pro IS NOT NULL THEN gp ELSE 0 END) AS gp_com_xg,
             SUM(COALESCE(xg_pro, 0)) AS xg_pro,
-            COUNTIF(xg_contra IS NOT NULL) AS jogos_xga,
-            SUM(IF(xg_contra IS NOT NULL, gc, 0)) AS gc_com_xga,
+            COUNT(*) FILTER (WHERE xg_contra IS NOT NULL) AS jogos_xga,
+            SUM(CASE WHEN xg_contra IS NOT NULL THEN gc ELSE 0 END) AS gc_com_xga,
             SUM(COALESCE(xg_contra, 0)) AS xg_contra,
-            SUM(IF(xgot IS NOT NULL AND xg_pro IS NOT NULL, xgot - xg_pro, 0)) AS xgot_diff,
-            COUNTIF(xgot IS NOT NULL AND xg_pro IS NOT NULL) AS jogos_xgot,
+            SUM(CASE WHEN xgot IS NOT NULL AND xg_pro IS NOT NULL THEN xgot - xg_pro ELSE 0 END) AS xgot_diff,
+            COUNT(*) FILTER (WHERE xgot IS NOT NULL AND xg_pro IS NOT NULL) AS jogos_xgot,
             AVG(xg_bola_rolando) AS xg_bola_rolando_jogo,
             AVG(xg_bola_parada) AS xg_bola_parada_jogo,
             -- xPTS aproximado via expectativa logística calibrada por diferença de xG por partida
             SUM(
-              IF(xg_pro IS NOT NULL AND xg_contra IS NOT NULL,
-                (3.0 / (1.0 + EXP(-1.25 * (xg_pro - xg_contra)))),
-                NULL
-              )
+              CASE
+                WHEN xg_pro IS NOT NULL AND xg_contra IS NOT NULL
+                THEN (3.0 / (1.0 + EXP(-1.25 * (xg_pro - xg_contra))))
+                ELSE NULL
+              END
             ) AS xpts_total,
-            SUM(IF(xg_pro IS NOT NULL AND xg_contra IS NOT NULL, pts, 0)) AS pts_com_xg,
-            COUNTIF(xg_pro IS NOT NULL AND xg_contra IS NOT NULL) AS jogos_xpts,
+            SUM(CASE WHEN xg_pro IS NOT NULL AND xg_contra IS NOT NULL THEN pts ELSE 0 END) AS pts_com_xg,
+            COUNT(*) FILTER (WHERE xg_pro IS NOT NULL AND xg_contra IS NOT NULL) AS jogos_xpts,
             AVG(rating) AS rating_medio,
             AVG(posse_bola_pct) AS posse_media,
             SUM(COALESCE(total_finalizacoes, 0)) AS sum_fin,
-            SUM(IF(xg_pro IS NOT NULL, COALESCE(total_finalizacoes, 0), 0)) AS sum_fin_xg,
+            SUM(CASE WHEN xg_pro IS NOT NULL THEN COALESCE(total_finalizacoes, 0) ELSE 0 END) AS sum_fin_xg,
             AVG(total_finalizacoes) AS finalizacoes_jogo,
             AVG(finalizacoes_no_gol) AS finalizacoes_gol_jogo,
             AVG(grandes_chances_criadas) AS grandes_chances_jogo,
@@ -290,25 +291,25 @@ def obter_metricas_coletivas_avancadas(
             SUM(COALESCE(grandes_chances_convertidas, 0)) AS sum_gc_conv,
             AVG(toques_area_adversaria) AS toques_area_jogo,
             AVG(entradas_terco_final) AS entradas_terco_final_jogo,
-            SUM(IF(ptf_pro IS NOT NULL AND ptf_adv IS NOT NULL, ptf_pro, 0)) AS sum_ptf_pro,
-            SUM(IF(ptf_pro IS NOT NULL AND ptf_adv IS NOT NULL, ptf_pro + ptf_adv, 0)) AS sum_ptf_tot,
+            SUM(CASE WHEN ptf_pro IS NOT NULL AND ptf_adv IS NOT NULL THEN ptf_pro ELSE 0 END) AS sum_ptf_pro,
+            SUM(CASE WHEN ptf_pro IS NOT NULL AND ptf_adv IS NOT NULL THEN ptf_pro + ptf_adv ELSE 0 END) AS sum_ptf_tot,
             AVG(passes_certos) AS passes_certos_jogo,
             SUM(COALESCE(passes_certos, 0)) AS sum_passes_c,
             SUM(COALESCE(total_passes, 0)) AS sum_passes_tot,
             AVG(dribles_certos) AS dribles_jogo,
             -- PPDA: passes do adversário / ações defensivas (desarmes + interceptações + faltas)
-            SUM(IF(passes_adv IS NOT NULL, passes_adv, 0)) AS sum_passes_adv,
-            SUM(IF(passes_adv IS NOT NULL, COALESCE(desarmes, 0) + COALESCE(interceptacoes, 0) + COALESCE(faltas_cometidas, 0), 0)) AS sum_def_ppda,
+            SUM(CASE WHEN passes_adv IS NOT NULL THEN passes_adv ELSE 0 END) AS sum_passes_adv,
+            SUM(CASE WHEN passes_adv IS NOT NULL THEN COALESCE(desarmes, 0) + COALESCE(interceptacoes, 0) + COALESCE(faltas_cometidas, 0) ELSE 0 END) AS sum_def_ppda,
             AVG(desarmes) AS desarmes_jogo,
             AVG(interceptacoes) AS interceptacoes_jogo,
             AVG(recuperacoes_bola) AS recuperacoes_jogo,
             AVG(defesas_goleiro) AS defesas_jogo,
             SUM(COALESCE(gols_evitados, 0)) AS gols_evitados,
             -- Físico & Correlação com vitória
-            AVG(IF(km_pro > 0, km_pro, NULL)) AS km_jogo,
-            AVG(IF(sprints_pro > 0, sprints_pro, NULL)) AS sprints_jogo,
-            COUNTIF(km_pro > 0 AND km_adv > 0 AND km_pro > km_adv) AS jogos_correu_mais,
-            COUNTIF(km_pro > 0 AND km_adv > 0 AND km_pro > km_adv AND gp > gc) AS vit_correu_mais
+            AVG(CASE WHEN km_pro > 0 THEN km_pro ELSE NULL END) AS km_jogo,
+            AVG(CASE WHEN sprints_pro > 0 THEN sprints_pro ELSE NULL END) AS sprints_jogo,
+            COUNT(*) FILTER (WHERE km_pro > 0 AND km_adv > 0 AND km_pro > km_adv) AS jogos_correu_mais,
+            COUNT(*) FILTER (WHERE km_pro > 0 AND km_adv > 0 AND km_pro > km_adv AND gp > gc) AS vit_correu_mais
           FROM ec_paired
           GROUP BY 1
         ),
@@ -316,8 +317,20 @@ def obter_metricas_coletivas_avancadas(
           SELECT
             ej.id_clube,
             ROUND(AVG(ej.idade_na_partida), 1) AS idade_media,
-            ROUND(SAFE_DIVIDE(SUM(IF(ej.idade_na_partida <= 21, ej.minutos_jogados, 0)) * 100.0, SUM(ej.minutos_jogados)), 1) AS pct_min_sub21,
-            ROUND(SAFE_DIVIDE(SUM(IF(ej.idade_na_partida <= 25, ej.minutos_jogados, 0)) * 100.0, SUM(ej.minutos_jogados)), 1) AS pct_min_sub25
+            ROUND(
+              CASE
+                WHEN SUM(ej.minutos_jogados) IS NULL OR SUM(ej.minutos_jogados) = 0 THEN NULL
+                ELSE SUM(CASE WHEN ej.idade_na_partida <= 21 THEN ej.minutos_jogados ELSE 0 END) * 100.0 / SUM(ej.minutos_jogados)
+              END,
+              1
+            ) AS pct_min_sub21,
+            ROUND(
+              CASE
+                WHEN SUM(ej.minutos_jogados) IS NULL OR SUM(ej.minutos_jogados) = 0 THEN NULL
+                ELSE SUM(CASE WHEN ej.idade_na_partida <= 25 THEN ej.minutos_jogados ELSE 0 END) * 100.0 / SUM(ej.minutos_jogados)
+              END,
+              1
+            ) AS pct_min_sub25
           FROM {t_ej} ej
           JOIN jogos_validos j ON j.id_jogo = ej.id_jogo
           WHERE ej.minutos_jogados > 0{filtro_clube_ej}
@@ -327,7 +340,7 @@ def obter_metricas_coletivas_avancadas(
           cl.id_clube,
           cl.clube,
           cl.pais,
-          ea.* EXCEPT (id_clube),
+          ea.* EXCLUDE (id_clube),
           ej.idade_media,
           ej.pct_min_sub21,
           ej.pct_min_sub25
@@ -468,13 +481,13 @@ def _carregar_individual_recorte_sql(
         SELECT
           ej.id_jogador,
           COALESCE(ANY_VALUE(jog.nome_jogador), ANY_VALUE(ej.nome_jogador)) AS nome_jogador,
-          ARRAY_AGG(ej.id_clube ORDER BY ej.data_partida DESC LIMIT 1)[OFFSET(0)] AS id_clube,
-          COALESCE(ANY_VALUE(cl.clube), ARRAY_AGG(ej.clube ORDER BY ej.data_partida DESC LIMIT 1)[OFFSET(0)]) AS clube,
-          ARRAY_AGG(j.id_campeonato ORDER BY ej.data_partida DESC LIMIT 1)[OFFSET(0)] AS id_campeonato,
-          ARRAY_AGG(ej.campeonato ORDER BY ej.data_partida DESC LIMIT 1)[OFFSET(0)] AS campeonato,
-          ARRAY_AGG(ej.posicao IGNORE NULLS ORDER BY ej.data_partida DESC LIMIT 1)[SAFE_OFFSET(0)] AS posicao,
-          CAST(FLOOR(MAX(ej.idade_na_partida)) AS INT64) AS idade_recorte,
-          ARRAY_AGG(ej.valor_mercado_estimado IGNORE NULLS ORDER BY ej.data_partida DESC LIMIT 1)[SAFE_OFFSET(0)] AS valor_mercado,
+          list(ej.id_clube ORDER BY ej.data_partida DESC)[1] AS id_clube,
+          COALESCE(ANY_VALUE(cl.clube), list(ej.clube ORDER BY ej.data_partida DESC)[1]) AS clube,
+          list(j.id_campeonato ORDER BY ej.data_partida DESC)[1] AS id_campeonato,
+          list(ej.campeonato ORDER BY ej.data_partida DESC)[1] AS campeonato,
+          list(ej.posicao ORDER BY ej.data_partida DESC) FILTER (WHERE ej.posicao IS NOT NULL)[1] AS posicao,
+          CAST(FLOOR(MAX(ej.idade_na_partida)) AS BIGINT) AS idade_recorte,
+          list(ej.valor_mercado_estimado ORDER BY ej.data_partida DESC) FILTER (WHERE ej.valor_mercado_estimado IS NOT NULL)[1] AS valor_mercado,
           COUNT(*) AS jogos,
           SUM(COALESCE(ej.minutos_jogados, 0)) AS minutos,
           AVG(ej.rating) AS rating,
@@ -482,12 +495,12 @@ def _carregar_individual_recorte_sql(
           SUM(COALESCE(ej.gols_penalti, 0)) AS gols_penalti,
           SUM(COALESCE(ej.penaltis_perdidos, 0)) AS penaltis_perdidos,
           SUM(COALESCE(ej.xg, 0)) AS xg,
-          SUM(IF(ej.xg IS NOT NULL, ej.minutos_jogados, 0)) AS min_xg,
+          SUM(CASE WHEN ej.xg IS NOT NULL THEN ej.minutos_jogados ELSE 0 END) AS min_xg,
           SUM(COALESCE(ej.xgot, 0)) AS xgot,
-          SUM(IF(ej.xgot IS NOT NULL, ej.minutos_jogados, 0)) AS min_xgot,
+          SUM(CASE WHEN ej.xgot IS NOT NULL THEN ej.minutos_jogados ELSE 0 END) AS min_xgot,
           SUM(COALESCE(ej.assistencias, 0)) AS assistencias,
           SUM(COALESCE(ej.xa, 0)) AS xa,
-          SUM(IF(ej.xa IS NOT NULL, ej.minutos_jogados, 0)) AS min_xa,
+          SUM(CASE WHEN ej.xa IS NOT NULL THEN ej.minutos_jogados ELSE 0 END) AS min_xa,
           SUM(COALESCE(ej.total_finalizacoes, 0)) AS finalizacoes,
           SUM(COALESCE(ej.finalizacoes_no_gol, 0)) AS finalizacoes_no_gol,
           SUM(COALESCE(ej.passes_decisivos, 0)) AS passes_decisivos,
@@ -511,14 +524,14 @@ def _carregar_individual_recorte_sql(
           SUM(COALESCE(ej.duelos_terrestres_ganhos, 0) + COALESCE(ej.duelos_aereos_ganhos, 0)) AS duelos_ganhos,
           SUM(COALESCE(ej.duelos_aereos_ganhos, 0)) AS duelos_aereos_ganhos,
           SUM(COALESCE(ej.duelos_terrestres_perdidos, 0) + COALESCE(ej.duelos_aereos_perdidos, 0)) AS duelos_perdidos,
-          SUM(IF(ej.distancia_percorrida_km > 0, ej.distancia_percorrida_km, 0)) AS sum_dist,
-          SUM(IF(ej.distancia_percorrida_km > 0, ej.minutos_jogados, 0)) AS min_dist,
-          SUM(IF(ej.distancia_alta_velocidade_km IS NOT NULL, ej.distancia_alta_velocidade_km, 0)) AS sum_hsr,
-          SUM(IF(ej.distancia_alta_velocidade_km IS NOT NULL, ej.minutos_jogados, 0)) AS min_hsr,
-          SUM(IF(ej.distancia_sprint_km IS NOT NULL, ej.distancia_sprint_km, 0)) AS sum_spk,
-          SUM(IF(ej.distancia_sprint_km IS NOT NULL, ej.minutos_jogados, 0)) AS min_spk,
-          SUM(IF(ej.sprints IS NOT NULL, ej.sprints, 0)) AS sum_spr,
-          SUM(IF(ej.sprints IS NOT NULL, ej.minutos_jogados, 0)) AS min_spr,
+          SUM(CASE WHEN ej.distancia_percorrida_km > 0 THEN ej.distancia_percorrida_km ELSE 0 END) AS sum_dist,
+          SUM(CASE WHEN ej.distancia_percorrida_km > 0 THEN ej.minutos_jogados ELSE 0 END) AS min_dist,
+          SUM(CASE WHEN ej.distancia_alta_velocidade_km IS NOT NULL THEN ej.distancia_alta_velocidade_km ELSE 0 END) AS sum_hsr,
+          SUM(CASE WHEN ej.distancia_alta_velocidade_km IS NOT NULL THEN ej.minutos_jogados ELSE 0 END) AS min_hsr,
+          SUM(CASE WHEN ej.distancia_sprint_km IS NOT NULL THEN ej.distancia_sprint_km ELSE 0 END) AS sum_spk,
+          SUM(CASE WHEN ej.distancia_sprint_km IS NOT NULL THEN ej.minutos_jogados ELSE 0 END) AS min_spk,
+          SUM(CASE WHEN ej.sprints IS NOT NULL THEN ej.sprints ELSE 0 END) AS sum_spr,
+          SUM(CASE WHEN ej.sprints IS NOT NULL THEN ej.minutos_jogados ELSE 0 END) AS min_spr,
           MAX(ej.velocidade_maxima_kmh) AS vel_max,
           SUM(COALESCE(ej.defesas_goleiro, 0)) AS defesas,
           SUM(COALESCE(ej.gols_evitados, 0)) AS gols_evitados,
@@ -890,10 +903,10 @@ def analise_fisica_coletiva(
             j.data_partida,
             ec.distancia_percorrida_km AS km,
             ec.sprints,
-            IF(ec.id_clube = j.id_mandante, j.gols_mandante, j.gols_visitante) AS gp,
-            IF(ec.id_clube = j.id_mandante, j.gols_visitante, j.gols_mandante) AS gc,
+            CASE WHEN ec.id_clube = j.id_mandante THEN j.gols_mandante ELSE j.gols_visitante END AS gp,
+            CASE WHEN ec.id_clube = j.id_mandante THEN j.gols_visitante ELSE j.gols_mandante END AS gc,
             CASE
-              WHEN IF(ec.id_clube = j.id_mandante, j.gols_mandante, j.gols_visitante) > IF(ec.id_clube = j.id_mandante, j.gols_visitante, j.gols_mandante) THEN 3
+              WHEN (CASE WHEN ec.id_clube = j.id_mandante THEN j.gols_mandante ELSE j.gols_visitante END) > (CASE WHEN ec.id_clube = j.id_mandante THEN j.gols_visitante ELSE j.gols_mandante END) THEN 3
               WHEN j.gols_mandante = j.gols_visitante THEN 1
               ELSE 0
             END AS pts
@@ -920,54 +933,60 @@ def analise_fisica_coletiva(
           COUNT(*) AS total_obs,
           AVG(km) AS media_km,
           AVG(sprints) AS media_sprints,
-          COUNTIF(km > km_adv) AS n_correu_mais,
-          COUNTIF(km > km_adv AND gp > gc) AS v_correu_mais,
-          COUNTIF(km > km_adv AND gp = gc) AS e_correu_mais,
-          COUNTIF(km > km_adv AND gp < gc) AS d_correu_mais,
-          AVG(IF(km > km_adv, pts, NULL)) AS ppg_correu_mais,
-          COUNTIF(km < km_adv) AS n_correu_menos,
-          COUNTIF(km < km_adv AND gp > gc) AS v_correu_menos,
-          COUNTIF(km < km_adv AND gp = gc) AS e_correu_menos,
-          COUNTIF(km < km_adv AND gp < gc) AS d_correu_menos,
-          AVG(IF(km < km_adv, pts, NULL)) AS ppg_correu_menos,
-          COUNTIF(sprints > sprints_adv) AS n_mais_sprints,
-          COUNTIF(sprints > sprints_adv AND gp > gc) AS v_mais_sprints,
-          AVG(IF(sprints > sprints_adv, pts, NULL)) AS ppg_mais_sprints,
-          COUNTIF(sprints < sprints_adv) AS n_menos_sprints,
-          COUNTIF(sprints < sprints_adv AND gp > gc) AS v_menos_sprints,
-          AVG(IF(gp > gc, km, NULL)) AS km_vitorias,
-          AVG(IF(gp = gc, km, NULL)) AS km_empates,
-          AVG(IF(gp < gc, km, NULL)) AS km_derrotas,
-          AVG(IF(gp > gc, diff_km, NULL)) AS diff_km_vitorias,
-          AVG(IF(gp < gc, diff_km, NULL)) AS diff_km_derrotas,
-          AVG(IF(gp > gc, sprints, NULL)) AS sprints_vitorias,
-          AVG(IF(gp < gc, sprints, NULL)) AS sprints_derrotas
+          COUNT(*) FILTER (WHERE km > km_adv) AS n_correu_mais,
+          COUNT(*) FILTER (WHERE km > km_adv AND gp > gc) AS v_correu_mais,
+          COUNT(*) FILTER (WHERE km > km_adv AND gp = gc) AS e_correu_mais,
+          COUNT(*) FILTER (WHERE km > km_adv AND gp < gc) AS d_correu_mais,
+          AVG(CASE WHEN km > km_adv THEN pts ELSE NULL END) AS ppg_correu_mais,
+          COUNT(*) FILTER (WHERE km < km_adv) AS n_correu_menos,
+          COUNT(*) FILTER (WHERE km < km_adv AND gp > gc) AS v_correu_menos,
+          COUNT(*) FILTER (WHERE km < km_adv AND gp = gc) AS e_correu_menos,
+          COUNT(*) FILTER (WHERE km < km_adv AND gp < gc) AS d_correu_menos,
+          AVG(CASE WHEN km < km_adv THEN pts ELSE NULL END) AS ppg_correu_menos,
+          COUNT(*) FILTER (WHERE sprints > sprints_adv) AS n_mais_sprints,
+          COUNT(*) FILTER (WHERE sprints > sprints_adv AND gp > gc) AS v_mais_sprints,
+          AVG(CASE WHEN sprints > sprints_adv THEN pts ELSE NULL END) AS ppg_mais_sprints,
+          COUNT(*) FILTER (WHERE sprints < sprints_adv) AS n_menos_sprints,
+          COUNT(*) FILTER (WHERE sprints < sprints_adv AND gp > gc) AS v_menos_sprints,
+          AVG(CASE WHEN gp > gc THEN km ELSE NULL END) AS km_vitorias,
+          AVG(CASE WHEN gp = gc THEN km ELSE NULL END) AS km_empates,
+          AVG(CASE WHEN gp < gc THEN km ELSE NULL END) AS km_derrotas,
+          AVG(CASE WHEN gp > gc THEN diff_km ELSE NULL END) AS diff_km_vitorias,
+          AVG(CASE WHEN gp < gc THEN diff_km ELSE NULL END) AS diff_km_derrotas,
+          AVG(CASE WHEN gp > gc THEN sprints ELSE NULL END) AS sprints_vitorias,
+          AVG(CASE WHEN gp < gc THEN sprints ELSE NULL END) AS sprints_derrotas
         FROM paired
     """
 
     sql_clubes = sql_base + f"""
         SELECT
           p.id_clube,
-          COALESCE(ANY_VALUE(cl.clube), CAST(p.id_clube AS STRING)) AS clube,
-          ARRAY_AGG(p.id_campeonato ORDER BY p.data_partida DESC LIMIT 1)[OFFSET(0)] AS id_campeonato,
-          ARRAY_AGG(p.campeonato ORDER BY p.data_partida DESC LIMIT 1)[OFFSET(0)] AS campeonato,
+          COALESCE(ANY_VALUE(cl.clube), CAST(p.id_clube AS VARCHAR)) AS clube,
+          list(p.id_campeonato ORDER BY p.data_partida DESC)[1] AS id_campeonato,
+          list(p.campeonato ORDER BY p.data_partida DESC)[1] AS campeonato,
           COUNT(*) AS jogos_fisicos,
           ROUND(AVG(p.km), 2) AS km_jogo,
           ROUND(AVG(p.km_adv), 2) AS km_adv_jogo,
           ROUND(AVG(p.diff_km), 2) AS diff_km_jogo,
           ROUND(AVG(p.sprints), 1) AS sprints_jogo,
           ROUND(AVG(p.diff_sprints), 1) AS diff_sprints_jogo,
-          COUNTIF(p.km > p.km_adv) AS jogos_correu_mais,
-          COUNTIF(p.km > p.km_adv AND p.gp > p.gc) AS vitorias_correu_mais,
-          COUNTIF(p.km > p.km_adv AND p.gp = p.gc) AS empates_correu_mais,
-          COUNTIF(p.km > p.km_adv AND p.gp < p.gc) AS derrotas_correu_mais,
-          ROUND(SAFE_DIVIDE(SUM(IF(p.km > p.km_adv, p.pts, 0)) * 100.0, COUNTIF(p.km > p.km_adv) * 3), 1) AS aprov_correu_mais,
-          COUNTIF(p.km < p.km_adv) AS jogos_correu_menos,
-          COUNTIF(p.km < p.km_adv AND p.gp > p.gc) AS vitorias_correu_menos,
-          COUNTIF(p.sprints > p.sprints_adv) AS jogos_mais_sprints,
-          COUNTIF(p.sprints > p.sprints_adv AND p.gp > p.gc) AS vitorias_mais_sprints,
-          ROUND(AVG(IF(p.gp > p.gc, p.km, NULL)), 2) AS km_em_vitorias,
-          ROUND(AVG(IF(p.gp < p.gc, p.km, NULL)), 2) AS km_em_derrotas
+          COUNT(*) FILTER (WHERE p.km > p.km_adv) AS jogos_correu_mais,
+          COUNT(*) FILTER (WHERE p.km > p.km_adv AND p.gp > p.gc) AS vitorias_correu_mais,
+          COUNT(*) FILTER (WHERE p.km > p.km_adv AND p.gp = p.gc) AS empates_correu_mais,
+          COUNT(*) FILTER (WHERE p.km > p.km_adv AND p.gp < p.gc) AS derrotas_correu_mais,
+          ROUND(
+            CASE
+              WHEN COUNT(*) FILTER (WHERE p.km > p.km_adv) = 0 THEN NULL
+              ELSE SUM(CASE WHEN p.km > p.km_adv THEN p.pts ELSE 0 END) * 100.0 / (COUNT(*) FILTER (WHERE p.km > p.km_adv) * 3)
+            END,
+            1
+          ) AS aprov_correu_mais,
+          COUNT(*) FILTER (WHERE p.km < p.km_adv) AS jogos_correu_menos,
+          COUNT(*) FILTER (WHERE p.km < p.km_adv AND p.gp > p.gc) AS vitorias_correu_menos,
+          COUNT(*) FILTER (WHERE p.sprints > p.sprints_adv) AS jogos_mais_sprints,
+          COUNT(*) FILTER (WHERE p.sprints > p.sprints_adv AND p.gp > p.gc) AS vitorias_mais_sprints,
+          ROUND(AVG(CASE WHEN p.gp > p.gc THEN p.km ELSE NULL END), 2) AS km_em_vitorias,
+          ROUND(AVG(CASE WHEN p.gp < p.gc THEN p.km ELSE NULL END), 2) AS km_em_derrotas
         FROM paired p
         LEFT JOIN {t_cl} cl ON cl.id_clube = p.id_clube
         GROUP BY p.id_clube
@@ -982,9 +1001,27 @@ def analise_fisica_coletiva(
           COUNT(DISTINCT id_jogo) AS jogos,
           ROUND(AVG(km), 2) AS km_medio,
           ROUND(AVG(sprints), 1) AS sprints_medio,
-          ROUND(SAFE_DIVIDE(COUNTIF(km > km_adv AND gp > gc) * 100.0, COUNTIF(km > km_adv)), 1) AS pct_vit_correu_mais,
-          ROUND(SAFE_DIVIDE(COUNTIF(km < km_adv AND gp > gc) * 100.0, COUNTIF(km < km_adv)), 1) AS pct_vit_correu_menos,
-          ROUND(SAFE_DIVIDE(COUNTIF(sprints > sprints_adv AND gp > gc) * 100.0, COUNTIF(sprints > sprints_adv)), 1) AS pct_vit_mais_sprints
+          ROUND(
+            CASE
+              WHEN COUNT(*) FILTER (WHERE km > km_adv) = 0 THEN NULL
+              ELSE COUNT(*) FILTER (WHERE km > km_adv AND gp > gc) * 100.0 / COUNT(*) FILTER (WHERE km > km_adv)
+            END,
+            1
+          ) AS pct_vit_correu_mais,
+          ROUND(
+            CASE
+              WHEN COUNT(*) FILTER (WHERE km < km_adv) = 0 THEN NULL
+              ELSE COUNT(*) FILTER (WHERE km < km_adv AND gp > gc) * 100.0 / COUNT(*) FILTER (WHERE km < km_adv)
+            END,
+            1
+          ) AS pct_vit_correu_menos,
+          ROUND(
+            CASE
+              WHEN COUNT(*) FILTER (WHERE sprints > sprints_adv) = 0 THEN NULL
+              ELSE COUNT(*) FILTER (WHERE sprints > sprints_adv AND gp > gc) * 100.0 / COUNT(*) FILTER (WHERE sprints > sprints_adv)
+            END,
+            1
+          ) AS pct_vit_mais_sprints
         FROM paired
         GROUP BY 1
         HAVING COUNT(DISTINCT id_jogo) >= 10
@@ -1146,11 +1183,11 @@ def analise_fisica_individual(
         SELECT
           ej.id_jogador,
           COALESCE(ANY_VALUE(jog.nome_jogador), ANY_VALUE(ej.nome_jogador)) AS nome_jogador,
-          ARRAY_AGG(ej.id_clube ORDER BY ej.data_partida DESC LIMIT 1)[OFFSET(0)] AS id_clube,
-          COALESCE(ANY_VALUE(cl.clube), ARRAY_AGG(ej.clube ORDER BY ej.data_partida DESC LIMIT 1)[OFFSET(0)]) AS clube,
-          ARRAY_AGG(ej.campeonato ORDER BY ej.data_partida DESC LIMIT 1)[OFFSET(0)] AS campeonato,
-          ARRAY_AGG(ej.posicao IGNORE NULLS ORDER BY ej.data_partida DESC LIMIT 1)[SAFE_OFFSET(0)] AS posicao,
-          CAST(FLOOR(MAX(ej.idade_na_partida)) AS INT64) AS idade,
+          list(ej.id_clube ORDER BY ej.data_partida DESC)[1] AS id_clube,
+          COALESCE(ANY_VALUE(cl.clube), list(ej.clube ORDER BY ej.data_partida DESC)[1]) AS clube,
+          list(ej.campeonato ORDER BY ej.data_partida DESC)[1] AS campeonato,
+          list(ej.posicao ORDER BY ej.data_partida DESC) FILTER (WHERE ej.posicao IS NOT NULL)[1] AS posicao,
+          CAST(FLOOR(MAX(ej.idade_na_partida)) AS BIGINT) AS idade,
           COUNT(*) AS jogos_fisicos,
           SUM(ej.minutos_jogados) AS minutos,
           SUM(ej.distancia_percorrida_km) AS sum_dist,

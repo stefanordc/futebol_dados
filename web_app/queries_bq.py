@@ -1,4 +1,4 @@
-"""Consultas analíticas no BigQuery (`futebol-515411.futebol`) para todas as páginas do Web App."""
+"""Consultas analíticas no MotherDuck / DuckDB (`futebol`) para todas as páginas do Web App."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ def resumo_painel() -> dict[str, Any]:
           (SELECT COUNT(*) FROM {t_j}) AS total_jogos,
           (SELECT COUNT(*) FROM {t_c}) AS total_campeonatos,
           (SELECT COUNT(*) FROM {t_cl}) AS total_clubes,
-          (SELECT CAST(MAX(data_partida) AS STRING) FROM {t_j}) AS ultima_data
+          (SELECT CAST(MAX(data_partida) AS VARCHAR) FROM {t_j}) AS ultima_data
     """, cache_key="resumo_painel_meta_v1")
     row = meta_bq[0] if meta_bq else {}
 
@@ -222,17 +222,17 @@ def detalhe_jogador(id_jogador: int, temporada: str | None = None) -> dict[str, 
           ej.temporada,
           ej.campeonato,
           j.id_campeonato,
-          ARRAY_AGG(ej.id_clube ORDER BY ej.data_partida DESC LIMIT 1)[OFFSET(0)] AS id_clube,
-          ARRAY_AGG(ej.clube ORDER BY ej.data_partida DESC LIMIT 1)[OFFSET(0)] AS clube,
+          list(ej.id_clube ORDER BY ej.data_partida DESC)[1] AS id_clube,
+          list(ej.clube ORDER BY ej.data_partida DESC)[1] AS clube,
           COUNT(*) AS jogos,
-          COUNTIF(ej.titular = 'Sim') AS titular,
+          COUNT(*) FILTER (WHERE ej.titular = 'Sim') AS titular,
           SUM(COALESCE(ej.minutos_jogados, 0)) AS minutos,
           ROUND(AVG(ej.rating), 2) AS rating,
           SUM(COALESCE(ej.gols, 0)) AS gols,
           SUM(COALESCE(ej.assistencias, 0)) AS assistencias,
           ROUND(SUM(COALESCE(ej.xg, 0)), 2) AS xg,
           ROUND(SUM(COALESCE(ej.xa, 0)), 2) AS xa,
-          CAST(FLOOR(MAX(ej.idade_na_partida)) AS INT64) AS idade_media
+          CAST(FLOOR(MAX(ej.idade_na_partida)) AS BIGINT) AS idade_media
         FROM {t_ej} ej
         LEFT JOIN {t_j} j ON j.id_jogo = ej.id_jogo
         WHERE ej.id_jogador = {db.sql_int(id_jogador)}
@@ -242,7 +242,7 @@ def detalhe_jogador(id_jogador: int, temporada: str | None = None) -> dict[str, 
     sql_partidas = f"""
         SELECT
           ej.id_jogo,
-          CAST(ej.data_partida AS STRING) AS data_partida,
+          CAST(ej.data_partida AS VARCHAR) AS data_partida,
           ej.campeonato,
           ej.temporada,
           ej.mando,
@@ -273,7 +273,7 @@ def detalhe_jogador(id_jogador: int, temporada: str | None = None) -> dict[str, 
     sql_fin = f"""
         SELECT
           id_jogo, id_finalizacao,
-          CAST(data_partida AS STRING) AS data_partida,
+          CAST(data_partida AS VARCHAR) AS data_partida,
           campeonato, temporada, mando, id_clube, clube,
           minuto, acrescimo, desfecho, tipo_gol, situacao, parte_do_corpo, regiao_no_gol,
           ROUND(COALESCE(xg, 0), 3) AS xg,
@@ -378,8 +378,8 @@ def listar_ligas() -> list[dict[str, Any]]:
             id_campeonato,
             COUNT(*) AS total_jogos,
             COUNT(DISTINCT temporada) AS total_temporadas,
-            ARRAY_AGG(DISTINCT temporada ORDER BY temporada DESC) AS temporadas,
-            CAST(MAX(data_partida) AS STRING) AS ultimo_jogo
+            list(DISTINCT temporada ORDER BY temporada DESC) FILTER (WHERE temporada IS NOT NULL) AS temporadas,
+            CAST(MAX(data_partida) AS VARCHAR) AS ultimo_jogo
           FROM {t_j}
           GROUP BY id_campeonato
         ),
@@ -387,7 +387,7 @@ def listar_ligas() -> list[dict[str, Any]]:
           SELECT
             j.id_campeonato,
             COUNT(DISTINCT ej.id_jogador) AS total_atletas,
-            COUNT(DISTINCT IF(ej.idade_na_partida <= 23, ej.id_jogador, NULL)) AS atletas_sub23
+            COUNT(DISTINCT CASE WHEN ej.idade_na_partida <= 23 THEN ej.id_jogador ELSE NULL END) AS atletas_sub23
           FROM {t_ej} ej
           JOIN {t_j} j ON j.id_jogo = ej.id_jogo
           GROUP BY 1
@@ -474,7 +474,13 @@ def detalhe_liga(id_campeonato: int, temporada: str | None = None) -> dict[str, 
           SELECT
             ej.id_clube,
             ROUND(AVG(ej.idade_na_partida), 1) AS idade_media,
-            ROUND(SAFE_DIVIDE(SUM(IF(ej.idade_na_partida <= 23, ej.minutos_jogados, 0)) * 100.0, SUM(ej.minutos_jogados)), 1) AS pct_min_sub23
+            ROUND(
+              CASE
+                WHEN SUM(ej.minutos_jogados) IS NULL OR SUM(ej.minutos_jogados) = 0 THEN NULL
+                ELSE SUM(CASE WHEN ej.idade_na_partida <= 23 THEN ej.minutos_jogados ELSE 0 END) * 100.0 / SUM(ej.minutos_jogados)
+              END,
+              1
+            ) AS pct_min_sub23
           FROM {t_ej} ej
           JOIN {t_j} j ON j.id_jogo = ej.id_jogo
           WHERE j.id_campeonato = {db.sql_int(id_campeonato)}
@@ -506,7 +512,7 @@ def detalhe_liga(id_campeonato: int, temporada: str | None = None) -> dict[str, 
     sql_ultimos = f"""
         SELECT
           id_jogo,
-          CAST(data_partida AS STRING) AS data_partida,
+          CAST(data_partida AS VARCHAR) AS data_partida,
           hora_brasilia,
           fase_rodada,
           id_mandante, mandante, gols_mandante,
@@ -520,10 +526,10 @@ def detalhe_liga(id_campeonato: int, temporada: str | None = None) -> dict[str, 
         SELECT
           ej.id_jogador,
           ANY_VALUE(ej.nome_jogador) AS nome_jogador,
-          ARRAY_AGG(ej.id_clube ORDER BY ej.data_partida DESC LIMIT 1)[OFFSET(0)] AS id_clube,
-          ARRAY_AGG(ej.clube ORDER BY ej.data_partida DESC LIMIT 1)[OFFSET(0)] AS clube,
-          ARRAY_AGG(ej.posicao IGNORE NULLS ORDER BY ej.data_partida DESC LIMIT 1)[SAFE_OFFSET(0)] AS posicao,
-          CAST(FLOOR(MAX(ej.idade_na_partida)) AS INT64) AS idade,
+          list(ej.id_clube ORDER BY ej.data_partida DESC)[1] AS id_clube,
+          list(ej.clube ORDER BY ej.data_partida DESC)[1] AS clube,
+          list(ej.posicao ORDER BY ej.data_partida DESC) FILTER (WHERE ej.posicao IS NOT NULL)[1] AS posicao,
+          CAST(FLOOR(MAX(ej.idade_na_partida)) AS BIGINT) AS idade,
           COUNT(*) AS jogos,
           SUM(COALESCE(ej.minutos_jogados, 0)) AS minutos,
           SUM(COALESCE(ej.gols, 0)) AS gols,
@@ -614,7 +620,7 @@ def listar_jogos(
     rows = db.query(f"""
         SELECT
           j.id_jogo,
-          CAST(j.data_partida AS STRING) AS data_partida,
+          CAST(j.data_partida AS VARCHAR) AS data_partida,
           j.hora_brasilia,
           j.id_campeonato,
           j.campeonato,
@@ -656,7 +662,7 @@ def detalhe_jogo(id_jogo: int) -> dict[str, Any] | None:
 
     par = db.run_parallel({
         "jogo": lambda: db.query(
-            f"SELECT *, CAST(data_partida AS STRING) AS data_str FROM {t_j} WHERE id_jogo = {db.sql_int(id_jogo)} LIMIT 1",
+            f"SELECT *, CAST(data_partida AS VARCHAR) AS data_str FROM {t_j} WHERE id_jogo = {db.sql_int(id_jogo)} LIMIT 1",
             cache_key=f"jogo_meta_{id_jogo}",
         ),
         "tecnicos": lambda: db.query(
@@ -670,7 +676,7 @@ def detalhe_jogo(id_jogo: int) -> dict[str, Any] | None:
         "jogadores": lambda: db.query(f"""
             SELECT
               id_jogador, nome_jogador, id_clube, clube, mando, camisa, posicao,
-              titular, capitao, CAST(FLOOR(idade_na_partida) AS INT64) AS idade_na_partida, nacionalidade, minutos_jogados, rating,
+              titular, capitao, CAST(FLOOR(idade_na_partida) AS BIGINT) AS idade_na_partida, nacionalidade, minutos_jogados, rating,
               COALESCE(gols, 0) AS gols,
               COALESCE(assistencias, 0) AS assistencias,
               ROUND(COALESCE(xg, 0), 2) AS xg,
@@ -775,10 +781,10 @@ def listar_clubes(
         WITH ec_agg AS (
           SELECT
             ec.id_clube,
-            ARRAY_AGG(j.id_campeonato ORDER BY j.data_partida DESC LIMIT 1)[OFFSET(0)] AS id_campeonato,
-            ARRAY_AGG(j.campeonato ORDER BY j.data_partida DESC LIMIT 1)[OFFSET(0)] AS campeonato,
-            ARRAY_AGG(j.pais ORDER BY j.data_partida DESC LIMIT 1)[OFFSET(0)] AS pais_liga,
-            ARRAY_AGG(COALESCE(j.divisao, 1) ORDER BY j.data_partida DESC LIMIT 1)[OFFSET(0)] AS divisao,
+            list(j.id_campeonato ORDER BY j.data_partida DESC)[1] AS id_campeonato,
+            list(j.campeonato ORDER BY j.data_partida DESC)[1] AS campeonato,
+            list(j.pais ORDER BY j.data_partida DESC)[1] AS pais_liga,
+            list(COALESCE(j.divisao, 1) ORDER BY j.data_partida DESC)[1] AS divisao,
             COUNT(*) AS jogos,
             ROUND(AVG(ec.rating), 2) AS rating_medio,
             ROUND(AVG(ec.posse_bola_pct), 1) AS posse_media,
@@ -794,9 +800,15 @@ def listar_clubes(
           SELECT
             ej.id_clube,
             COUNT(DISTINCT ej.id_jogador) AS elenco_usado,
-            COUNT(DISTINCT IF(ej.idade_na_partida <= 23, ej.id_jogador, NULL)) AS sub23_usados,
+            COUNT(DISTINCT CASE WHEN ej.idade_na_partida <= 23 THEN ej.id_jogador ELSE NULL END) AS sub23_usados,
             ROUND(AVG(ej.idade_na_partida), 1) AS idade_media,
-            ROUND(SAFE_DIVIDE(SUM(IF(ej.idade_na_partida <= 23, ej.minutos_jogados, 0)) * 100.0, SUM(ej.minutos_jogados)), 1) AS pct_min_sub23
+            ROUND(
+              CASE
+                WHEN SUM(ej.minutos_jogados) IS NULL OR SUM(ej.minutos_jogados) = 0 THEN NULL
+                ELSE SUM(CASE WHEN ej.idade_na_partida <= 23 THEN ej.minutos_jogados ELSE 0 END) * 100.0 / SUM(ej.minutos_jogados)
+              END,
+              1
+            ) AS pct_min_sub23
           FROM {t_ej} ej
           JOIN {t_j} j ON j.id_jogo = ej.id_jogo
           WHERE {cond}
@@ -869,8 +881,8 @@ def detalhe_clube(id_clube: int, temporada: str | None = None) -> dict[str, Any]
             WITH jogos_cl AS (
               SELECT
                 j.id_jogo,
-                IF(j.id_mandante = {db.sql_int(id_clube)}, j.gols_mandante, j.gols_visitante) AS gp,
-                IF(j.id_mandante = {db.sql_int(id_clube)}, j.gols_visitante, j.gols_mandante) AS gc,
+                CASE WHEN j.id_mandante = {db.sql_int(id_clube)} THEN j.gols_mandante ELSE j.gols_visitante END AS gp,
+                CASE WHEN j.id_mandante = {db.sql_int(id_clube)} THEN j.gols_visitante ELSE j.gols_mandante END AS gc,
                 j.id_campeonato, j.campeonato, j.pais, COALESCE(j.divisao, 1) AS divisao
               FROM {t_j} j
               WHERE (j.id_mandante = {db.sql_int(id_clube)} OR j.id_visitante = {db.sql_int(id_clube)}){filtro_temp}
@@ -880,9 +892,9 @@ def detalhe_clube(id_clube: int, temporada: str | None = None) -> dict[str, Any]
               ANY_VALUE(jc.campeonato) AS campeonato,
               ANY_VALUE(jc.divisao) AS divisao,
               COUNT(*) AS jogos,
-              COUNTIF(jc.gp > jc.gc) AS vitorias,
-              COUNTIF(jc.gp = jc.gc) AS empates,
-              COUNTIF(jc.gp < jc.gc) AS derrotas,
+              COUNT(*) FILTER (WHERE jc.gp > jc.gc) AS vitorias,
+              COUNT(*) FILTER (WHERE jc.gp = jc.gc) AS empates,
+              COUNT(*) FILTER (WHERE jc.gp < jc.gc) AS derrotas,
               SUM(COALESCE(jc.gp, 0)) AS gols_pro,
               SUM(COALESCE(jc.gc, 0)) AS gols_contra,
               ROUND(AVG(ec.rating), 2) AS rating_medio,
@@ -900,12 +912,12 @@ def detalhe_clube(id_clube: int, temporada: str | None = None) -> dict[str, Any]
             SELECT
               ej.id_jogador,
               ANY_VALUE(ej.nome_jogador) AS nome_jogador,
-              ARRAY_AGG(ej.posicao IGNORE NULLS ORDER BY ej.data_partida DESC LIMIT 1)[SAFE_OFFSET(0)] AS posicao,
-              ARRAY_AGG(ej.camisa IGNORE NULLS ORDER BY ej.data_partida DESC LIMIT 1)[SAFE_OFFSET(0)] AS camisa,
-              ARRAY_AGG(ej.nacionalidade IGNORE NULLS ORDER BY ej.data_partida DESC LIMIT 1)[SAFE_OFFSET(0)] AS nacionalidade,
-              CAST(FLOOR(MAX(ej.idade_na_partida)) AS INT64) AS idade_media_temp,
+              list(ej.posicao ORDER BY ej.data_partida DESC) FILTER (WHERE ej.posicao IS NOT NULL)[1] AS posicao,
+              list(ej.camisa ORDER BY ej.data_partida DESC) FILTER (WHERE ej.camisa IS NOT NULL)[1] AS camisa,
+              list(ej.nacionalidade ORDER BY ej.data_partida DESC) FILTER (WHERE ej.nacionalidade IS NOT NULL)[1] AS nacionalidade,
+              CAST(FLOOR(MAX(ej.idade_na_partida)) AS BIGINT) AS idade_media_temp,
               COUNT(*) AS jogos,
-              COUNTIF(ej.titular = 'Sim') AS titular,
+              COUNT(*) FILTER (WHERE ej.titular = 'Sim') AS titular,
               SUM(COALESCE(ej.minutos_jogados, 0)) AS minutos,
               ROUND(AVG(ej.rating), 2) AS rating,
               SUM(COALESCE(ej.gols, 0)) AS gols,
@@ -921,7 +933,7 @@ def detalhe_clube(id_clube: int, temporada: str | None = None) -> dict[str, Any]
         "jogos": lambda: db.query(f"""
             SELECT
               j.id_jogo,
-              CAST(j.data_partida AS STRING) AS data_partida,
+              CAST(j.data_partida AS VARCHAR) AS data_partida,
               j.campeonato, j.temporada, j.fase_rodada,
               j.id_mandante, j.mandante, j.gols_mandante,
               j.id_visitante, j.visitante, j.gols_visitante
@@ -1020,8 +1032,8 @@ def stats_tecnicos(
             j.id_jogo,
             j.data_partida,
             j.campeonato,
-            IF(t.mando = 'Casa', j.gols_mandante, j.gols_visitante) AS gp,
-            IF(t.mando = 'Casa', j.gols_visitante, j.gols_mandante) AS gc
+            CASE WHEN t.mando = 'Casa' THEN j.gols_mandante ELSE j.gols_visitante END AS gp,
+            CASE WHEN t.mando = 'Casa' THEN j.gols_visitante ELSE j.gols_mandante END AS gc
           FROM {t_tec} t
           JOIN {t_j} j ON j.id_jogo = t.id_jogo
           WHERE {cond}
@@ -1030,23 +1042,32 @@ def stats_tecnicos(
           SELECT
             id_jogo, id_clube,
             AVG(idade_na_partida) AS idade_media_jogo,
-            SAFE_DIVIDE(SUM(IF(idade_na_partida <= 23, minutos_jogados, 0)) * 100.0, SUM(minutos_jogados)) AS pct_u23_jogo
+            CASE
+              WHEN SUM(minutos_jogados) IS NULL OR SUM(minutos_jogados) = 0 THEN NULL
+              ELSE SUM(CASE WHEN idade_na_partida <= 23 THEN minutos_jogados ELSE 0 END) * 100.0 / SUM(minutos_jogados)
+            END AS pct_u23_jogo
           FROM {t_ej}
           GROUP BY 1, 2
         )
         SELECT
           b.id_tecnico,
           ANY_VALUE(b.nome_tecnico) AS nome_tecnico,
-          ARRAY_AGG(b.id_clube ORDER BY b.data_partida DESC LIMIT 1)[OFFSET(0)] AS id_clube,
-          ARRAY_AGG(b.clube ORDER BY b.data_partida DESC LIMIT 1)[OFFSET(0)] AS clube,
-          ARRAY_AGG(b.campeonato ORDER BY b.data_partida DESC LIMIT 1)[OFFSET(0)] AS campeonato,
+          list(b.id_clube ORDER BY b.data_partida DESC)[1] AS id_clube,
+          list(b.clube ORDER BY b.data_partida DESC)[1] AS clube,
+          list(b.campeonato ORDER BY b.data_partida DESC)[1] AS campeonato,
           COUNT(*) AS jogos,
-          COUNTIF(b.gp > b.gc) AS vitorias,
-          COUNTIF(b.gp = b.gc) AS empates,
-          COUNTIF(b.gp < b.gc) AS derrotas,
+          COUNT(*) FILTER (WHERE b.gp > b.gc) AS vitorias,
+          COUNT(*) FILTER (WHERE b.gp = b.gc) AS empates,
+          COUNT(*) FILTER (WHERE b.gp < b.gc) AS derrotas,
           SUM(COALESCE(b.gp, 0)) AS gols_pro,
           SUM(COALESCE(b.gc, 0)) AS gols_contra,
-          ROUND(SAFE_DIVIDE((COUNTIF(b.gp > b.gc) * 3 + COUNTIF(b.gp = b.gc)) * 100.0, COUNT(*) * 3), 1) AS aproveitamento_pct,
+          ROUND(
+            CASE
+              WHEN COUNT(*) = 0 THEN NULL
+              ELSE (COUNT(*) FILTER (WHERE b.gp > b.gc) * 3 + COUNT(*) FILTER (WHERE b.gp = b.gc)) * 100.0 / (COUNT(*) * 3)
+            END,
+            1
+          ) AS aproveitamento_pct,
           ROUND(AVG(ij.idade_media_jogo), 1) AS idade_media_escalada,
           ROUND(AVG(ij.pct_u23_jogo), 1) AS pct_min_sub23
         FROM base b

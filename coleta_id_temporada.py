@@ -13,14 +13,13 @@ from teste_pode_apagar import (
     ARQUIVO_CAMPEONATOS_PADRAO,
     BASE_URL,
     ClienteSofascoreTurbo,
-    tocar_bipe,
     traduzir_pais_pt,
 )
 
 # =============================================================================
 # CONFIGURAÇÃO — INFORME AQUI A URL DA PRIMEIRA TEMPORADA NO SOFASCORE
 # =============================================================================
-URL_PRIMEIRA_TEMPORADA = "https://www.sofascore.com/pt/football/tournament/saudi-arabia/saudi-super-cup/2119#id:10697"
+URL_PRIMEIRA_TEMPORADA = "https://www.sofascore.com/pt/football/tournament/brazil/u23-taca-fpf/24285#id:69268"
 
 # Opcionais (deixe None para detectar automaticamente)
 NOME_CAMPEONATO: str | None = None
@@ -361,15 +360,6 @@ def main() -> int:
             return 1
         urls = [entrada]
 
-    # Mostra exatamente qual URL/ID está sendo usado (evita rodar versão antiga sem perceber)
-    logger.info("Arquivo executado: %s", Path(__file__).resolve())
-    for u in urls:
-        info_u = extrair_info_url(u)
-        logger.info(
-            "URL usada: %s -> torneio %s, temporada inicial %s",
-            u, info_u["id_torneio"], info_u["id_temporada_inicial"],
-        )
-
     nome_efetivo = args.nome if args.nome is not None else NOME_CAMPEONATO
     pais_efetivo = args.pais if args.pais is not None else PAIS_CAMPEONATO
     divisao_efetiva = args.divisao if args.divisao is not None else DIVISAO_CAMPEONATO
@@ -410,9 +400,11 @@ def main() -> int:
     return 0
 
 if __name__ == "__main__":
-    codigo = 1
     try:
         codigo = main()
     finally:
-        tocar_bipe(1000, 500)
+        import winsound
+
+        # Bipe de 1000 Hz por 500 ms
+        winsound.Beep(1000, 500)
     raise SystemExit(codigo)

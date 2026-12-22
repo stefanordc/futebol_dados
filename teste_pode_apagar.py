@@ -5,9 +5,7 @@ import os
 import random
 import re
 import shutil
-import signal
 import subprocess
-import sys
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -21,7 +19,7 @@ try:
 except ImportError:
     uc = None
 
-from bigquery_db import BigQueryClient
+from motherduck_db import MotherDuckClient
 
 
 # =============================================================================
@@ -725,12 +723,20 @@ def traduzir_pais_pt(
     return limpo
 
 
+def _data_utc(ts):
+    """Converte timestamp Unix em data UTC, inclusive negativo (antes de 1970).
+
+    No Windows, datetime.fromtimestamp falha com [Errno 22] para valores negativos.
+    """
+    return (datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=int(ts))).date()
+
+
 def _calcular_idade(nasc_ts, jogo_ts):
     if not nasc_ts or not jogo_ts:
         return None
     try:
-        nasc = datetime.fromtimestamp(int(nasc_ts), tz=timezone.utc).date()
-        jogo = datetime.fromtimestamp(int(jogo_ts), tz=timezone.utc).date()
+        nasc = _data_utc(nasc_ts)
+        jogo = _data_utc(jogo_ts)
         return round((jogo - nasc).days / 365.25, 2)
     except Exception:
         return None
@@ -871,68 +877,22 @@ def _headless_ativo():
 
 def _achar_navegador():
     candidatos = []
-    env = os.environ.get("BROWSER_PATH", "").strip().strip('"').strip("'")
+    env = os.environ.get("BROWSER_PATH", "").strip().strip('"')
     if env:
-        if os.path.isfile(env):
-            return env
-        achado_env = shutil.which(env)
-        if achado_env:
-            return achado_env
-
-    if os.name == "nt":
-        pf = os.environ.get("ProgramFiles", r"C:\Program Files")
-        pf86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
-        local = os.environ.get("LOCALAPPDATA", "")
-        candidatos += [
-            rf"{pf}\BraveSoftware\Brave-Browser\Application\brave.exe",
-            rf"{pf86}\BraveSoftware\Brave-Browser\Application\brave.exe",
-            rf"{local}\BraveSoftware\Brave-Browser\Application\brave.exe",
-            rf"{pf}\Google\Chrome\Application\chrome.exe",
-            rf"{pf86}\Google\Chrome\Application\chrome.exe",
-            rf"{local}\Google\Chrome\Application\chrome.exe",
-            rf"{pf86}\Microsoft\Edge\Application\msedge.exe",
-            rf"{pf}\Microsoft\Edge\Application\msedge.exe",
-        ]
-        nomes_path = ("brave.exe", "chrome.exe", "msedge.exe")
-    elif sys.platform == "darwin":
-        candidatos += [
-            "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-            "/Applications/Chromium.app/Contents/MacOS/Chromium",
-            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-        ]
-        nomes_path = ("brave-browser", "google-chrome", "chromium")
-    else:
-        nomes_path = (
-            "brave-browser",
-            "brave-browser-stable",
-            "brave",
-            "google-chrome",
-            "google-chrome-stable",
-            "chromium",
-            "chromium-browser",
-            "microsoft-edge",
-            "microsoft-edge-stable",
-        )
-        candidatos += [
-            "/usr/bin/brave-browser",
-            "/usr/bin/brave-browser-stable",
-            "/usr/bin/google-chrome",
-            "/usr/bin/google-chrome-stable",
-            "/usr/bin/chromium",
-            "/usr/bin/chromium-browser",
-            "/usr/bin/microsoft-edge",
-            "/snap/bin/brave",
-            "/snap/bin/chromium",
-            "/var/lib/flatpak/exports/bin/com.brave.Browser",
-            "/var/lib/flatpak/exports/bin/com.google.Chrome",
-            "/var/lib/flatpak/exports/bin/org.chromium.Chromium",
-        ]
-
-    for nome in nomes_path:
-        achado = shutil.which(nome)
-        if achado:
-            return achado
+        candidatos.append(env)
+    pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+    pf86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+    local = os.environ.get("LOCALAPPDATA", "")
+    candidatos += [
+        rf"{pf}\BraveSoftware\Brave-Browser\Application\brave.exe",
+        rf"{pf86}\BraveSoftware\Brave-Browser\Application\brave.exe",
+        rf"{local}\BraveSoftware\Brave-Browser\Application\brave.exe",
+        rf"{pf}\Google\Chrome\Application\chrome.exe",
+        rf"{pf86}\Google\Chrome\Application\chrome.exe",
+        rf"{local}\Google\Chrome\Application\chrome.exe",
+        rf"{pf86}\Microsoft\Edge\Application\msedge.exe",
+        rf"{pf}\Microsoft\Edge\Application\msedge.exe",
+    ]
     for caminho in candidatos:
         if caminho and os.path.isfile(caminho):
             return caminho
@@ -949,59 +909,6 @@ def _versao_chromium(porta):
         return None
 
 
-def _encerrar_processo_navegador(proc):
-    """Encerra de forma segura o processo (e árvore de filhos) do navegador aberto pelo script."""
-    if proc is None:
-        return
-    try:
-        if proc.poll() is not None:
-            return
-    except Exception:
-        return
-
-    if os.name == "nt":
-        try:
-            proc.terminate()
-            proc.wait(timeout=3)
-            return
-        except Exception:
-            pass
-        try:
-            subprocess.run(
-                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=10,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                check=False,
-            )
-        except Exception:
-            try:
-                proc.kill()
-            except Exception:
-                pass
-    else:
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except Exception:
-            try:
-                proc.terminate()
-            except Exception:
-                pass
-        try:
-            proc.wait(timeout=4)
-            return
-        except Exception:
-            pass
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except Exception:
-            try:
-                proc.kill()
-            except Exception:
-                pass
-
-
 def _garantir_navegador_depuracao():
     porta = _porta_debug()
     versao = _versao_chromium(porta)
@@ -1012,17 +919,12 @@ def _garantir_navegador_depuracao():
     caminho = _achar_navegador()
     if not caminho:
         raise RuntimeError(
-            "Nenhum navegador compatível encontrado (Brave, Chrome, Chromium ou Edge). "
-            "Instale um deles ou defina BROWSER_PATH com o caminho do executável."
+            "Nenhum navegador encontrado. Defina BROWSER_PATH com o caminho do "
+            "brave.exe / chrome.exe / msedge.exe."
         )
     perfil = _pasta_perfil()
     perfil.mkdir(parents=True, exist_ok=True)
     logger.info("Abrindo navegador: %s (perfil: %s)", caminho, perfil)
-    popen_kwargs = {}
-    if os.name != "nt":
-        popen_kwargs["stdout"] = subprocess.DEVNULL
-        popen_kwargs["stderr"] = subprocess.DEVNULL
-        popen_kwargs["start_new_session"] = True
     proc = subprocess.Popen([
         caminho,
         f"--remote-debugging-port={porta}",
@@ -1031,13 +933,12 @@ def _garantir_navegador_depuracao():
         "--no-default-browser-check",
         "--window-size=1280,900",
         "https://www.sofascore.com/",
-    ], **popen_kwargs)
+    ])
     for _ in range(80):
         time.sleep(0.5)
         versao = _versao_chromium(porta)
         if versao:
             return proc, versao
-    _encerrar_processo_navegador(proc)
     raise RuntimeError(f"O navegador não respondeu na porta {porta}.")
 
 
@@ -1048,32 +949,20 @@ def criar_driver_anexado():
     opcoes.page_load_strategy = "eager"
     driver = None
     try:
-        try:
-            from selenium.webdriver.chrome.service import Service
-            from webdriver_manager.chrome import ChromeDriverManager
-            if re.match(r"^\d+\.\d+\.\d+\.\d+$", versao or ""):
-                service = Service(ChromeDriverManager(driver_version=versao).install())
-            else:
-                service = Service(ChromeDriverManager().install())
-            driver = webdriver.Chrome(service=service, options=opcoes)
-        except Exception as e:
-            logger.warning("webdriver_manager falhou (%s). Tentando chromedriver local / Selenium Manager.", str(e).splitlines()[0])
-        if driver is None:
-            chromedriver_local = shutil.which("chromedriver")
-            if chromedriver_local:
-                try:
-                    from selenium.webdriver.chrome.service import Service
-                    driver = webdriver.Chrome(service=Service(chromedriver_local), options=opcoes)
-                except Exception as e:
-                    logger.warning("chromedriver local falhou (%s). Tentando Selenium Manager.", str(e).splitlines()[0])
-        if driver is None:
-            driver = webdriver.Chrome(options=opcoes)
-        driver.set_page_load_timeout(45)
-        driver.implicitly_wait(0)
-        return driver, proc
-    except Exception:
-        _encerrar_processo_navegador(proc)
-        raise
+        from selenium.webdriver.chrome.service import Service
+        from webdriver_manager.chrome import ChromeDriverManager
+        if re.match(r"^\d+\.\d+\.\d+\.\d+$", versao or ""):
+            service = Service(ChromeDriverManager(driver_version=versao).install())
+        else:
+            service = Service(ChromeDriverManager().install())
+        driver = webdriver.Chrome(service=service, options=opcoes)
+    except Exception as e:
+        logger.warning("webdriver_manager falhou (%s). Tentando Selenium Manager.", str(e).splitlines()[0])
+    if driver is None:
+        driver = webdriver.Chrome(options=opcoes)
+    driver.set_page_load_timeout(45)
+    driver.implicitly_wait(0)
+    return driver, proc
 
 
 def criar_driver_chrome():
@@ -1091,13 +980,6 @@ def criar_driver_chrome():
     options.add_argument("--lang=pt-BR")
 
     kwargs = {"options": options, "headless": headless}
-    browser_path = os.environ.get("BROWSER_PATH", "").strip().strip('"').strip("'")
-    if browser_path and os.path.isfile(browser_path):
-        kwargs["browser_executable_path"] = browser_path
-    elif os.name != "nt" and not (shutil.which("google-chrome") or shutil.which("google-chrome-stable")):
-        achado = _achar_navegador()
-        if achado:
-            kwargs["browser_executable_path"] = achado
     versao = os.environ.get("CHROME_VERSION_MAIN", "").strip()
     if versao.isdigit():
         kwargs["version_main"] = int(versao)
@@ -1213,6 +1095,7 @@ class ClienteSofascoreTurbo:
         self.total_requests = 0
         self.total_rotacoes = 0
         self.total_throttles = 0
+        self.total_urls_falhas = 0
         self._iniciar_navegador()
 
     def _iniciar_navegador(self):
@@ -1256,8 +1139,64 @@ class ClienteSofascoreTurbo:
         self._req_desde_rotacao = 0
         self.total_rotacoes += 1
 
+    MAX_URLS_POR_CHAMADA = 60
+
+    def _executar_chunk(self, chunk: list[str]) -> list[dict]:
+        """Executa o fetch em lote; se o navegador cair, divide ao meio até isolar a URL culpada."""
+        try:
+            self._garantir_origem()
+            self.driver.set_script_timeout(120)
+            self.total_requests += len(chunk)
+            self._req_desde_rotacao += len(chunk)
+            res = self.driver.execute_async_script(
+                JS_FETCH_BATCH, chunk, self.concorrencia_atual, self.stagger_ms_atual, self.modo_xrw,
+            )
+            if isinstance(res, list):
+                return res
+            return [{"url": u, "status": 0, "body": "resposta inválida do lote JS"} for u in chunk]
+        except Exception as e:
+            if not _erro_de_sessao(e):
+                raise
+            logger.warning("Navegador caiu em chamada com %d URL(s); reiniciando e isolando.", len(chunk))
+            fechar_driver(self.driver)
+            self._iniciar_navegador()
+            if len(chunk) == 1:
+                logger.warning("  URL que derruba o navegador (descartada): %s", chunk[0])
+                return [{"url": chunk[0], "status": -1, "body": "navegador caiu nesta URL"}]
+            meio = len(chunk) // 2
+            return self._executar_chunk(chunk[:meio]) + self._executar_chunk(chunk[meio:])
+
+    # Pausas longas (minutos) quando o Sofascore bloqueia tudo; esgotadas, a coleta é abortada.
+    ESPERAS_BLOQUEIO_MIN = (5, 15, 30, 60)
+
     def fetch_json_batch(
         self, urls: list[str], tentativas: int = 4
+    ) -> tuple[dict[str, dict], set[str], dict[str, str]]:
+        for espera_min in (*self.ESPERAS_BLOQUEIO_MIN, None):
+            try:
+                sucessos, erros_404, falhas = self._fetch_json_batch(urls, tentativas)
+                bloqueio_total = bool(falhas) and not sucessos and not erros_404 and all(
+                    "403" in erro or "429" in erro for erro in falhas.values()
+                )
+                if not bloqueio_total:
+                    self.total_urls_falhas += len(falhas)
+                    return sucessos, erros_404, falhas
+                url, erro = next(iter(falhas.items()))
+                excecao = BloqueioSofascore(f"{erro}. " + MENSAGEM_BLOQUEIO.format(url=url))
+            except BloqueioSofascore as e:
+                excecao = e
+            if espera_min is None:
+                raise excecao
+            logger.warning(
+                "Sofascore bloqueando as requisições. Pausando %d min antes de tentar de novo (Ctrl+C para parar).",
+                espera_min,
+            )
+            time.sleep(espera_min * 60)
+            self.renovar_sessao("após pausa longa")
+            self.bloqueios_consecutivos = 0
+
+    def _fetch_json_batch(
+        self, urls: list[str], tentativas: int
     ) -> tuple[dict[str, dict], set[str], dict[str, str]]:
         urls_unicas = list(dict.fromkeys(urls))
         if not urls_unicas:
@@ -1267,6 +1206,7 @@ class ClienteSofascoreTurbo:
         erros_404: set[str] = set()
         ultimo_erro: dict[str, str] = {}
         pendentes = list(urls_unicas)
+        falhas_definitivas: dict[str, str] = {}
 
         for tentativa in range(1, tentativas + 1):
             if not pendentes:
@@ -1276,17 +1216,9 @@ class ClienteSofascoreTurbo:
                 self.renovar_sessao(f"preventiva ({self._req_desde_rotacao} req)")
 
             try:
-                self._garantir_origem()
-                self.driver.set_script_timeout(120)
-                self.total_requests += len(pendentes)
-                self._req_desde_rotacao += len(pendentes)
-                resultados = self.driver.execute_async_script(
-                    JS_FETCH_BATCH,
-                    pendentes,
-                    self.concorrencia_atual,
-                    self.stagger_ms_atual,
-                    self.modo_xrw,
-                )
+                resultados = []
+                for i in range(0, len(pendentes), self.MAX_URLS_POR_CHAMADA):
+                    resultados.extend(self._executar_chunk(pendentes[i:i + self.MAX_URLS_POR_CHAMADA]))
             except Exception as e:
                 msg = str(e).splitlines()[0]
                 logger.warning("Erro ao executar lote (tentativa %d/%d): %s", tentativa, tentativas, msg)
@@ -1342,6 +1274,8 @@ class ClienteSofascoreTurbo:
                 elif status == 404:
                     erros_404.add(url)
                     ultimo_erro.pop(url, None)
+                elif status == -1:
+                    falhas_definitivas[url] = corpo
                 else:
                     ultimo_erro[url] = f"HTTP {status}"
                     if status in (403, 429):
@@ -1390,6 +1324,7 @@ class ClienteSofascoreTurbo:
                 time.sleep(1.5 * tentativa)
 
         falhas = {u: ultimo_erro.get(u, "erro desconhecido") for u in pendentes}
+        falhas.update(falhas_definitivas)
         return sucessos, erros_404, falhas
 
     def verificar_acesso(self, url_teste: str):
@@ -1414,43 +1349,14 @@ class ClienteSofascoreTurbo:
         raise RuntimeError(f"Falha ao buscar {url}: {falhas.get(url, 'desconhecido')}")
 
     def close(self):
-        # Fecha o navegador graciosamente via DevTools Protocol (funciona mesmo anexado via debuggerAddress)
-        if self.driver is not None:
-            try:
-                self.driver.execute_cdp_cmd("Browser.close", {})
-            except Exception:
-                pass
-            fechar_driver(self.driver)
-            self.driver = None
-
+        fechar_driver(self.driver)
+        self.driver = None
         if self.proc is not None:
             try:
-                self.proc.wait(timeout=3)
+                self.proc.terminate()
             except Exception:
-                _encerrar_processo_navegador(self.proc)
+                pass
             self.proc = None
-
-        # Se ainda restar algum processo do perfil dedicado de depuração (sem tocar no Brave pessoal)
-        if self.modo == "navegador" and _versao_chromium(_porta_debug()):
-            perfil_str = str(_pasta_perfil())
-            porta_flag = f"--remote-debugging-port={_porta_debug()}"
-            if os.name != "nt":
-                try:
-                    res = subprocess.run(
-                        ["pgrep", "-f", porta_flag],
-                        capture_output=True, text=True, timeout=5, check=False,
-                    )
-                    for linha in (res.stdout or "").splitlines():
-                        if linha.strip().isdigit():
-                            pid = int(linha.strip())
-                            try:
-                                cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", errors="ignore")
-                                if perfil_str in cmdline and porta_flag in cmdline:
-                                    os.kill(pid, signal.SIGTERM)
-                            except OSError:
-                                pass
-                except Exception:
-                    pass
 
 
 # =============================================================================
@@ -1475,7 +1381,7 @@ def _descobrir_via_paginacao_last(
     """Coleta todos os jogos finalizados via /events/last/{pagina} em lotes paralelos."""
     ids = []
     vistos = set()
-    passo = 8
+    passo = 16
     for inicio in range(0, 80, passo):
         urls_lote = [
             f"{BASE_URL}/unique-tournament/{id_torneio}/season/{id_temporada}/events/last/{p}"
@@ -1568,6 +1474,40 @@ def descobrir_jogos_temporada(
         )
 
     return ids_finalizados, round(time.monotonic() - t0, 2)
+
+
+# =============================================================================
+# TEMPORADAS ENCERRADAS (não precisam ser redescobertas a cada execução)
+# =============================================================================
+
+ARQUIVO_TEMPORADAS_ENCERRADAS = Path(__file__).with_name("temporadas_encerradas.json")
+
+
+def chave_temporada(tarefa: dict) -> str:
+    return f"{tarefa['id_campeonato']}:{tarefa['id_temporada']}"
+
+
+def temporada_antiga(tarefa: dict, tarefas: list[dict]) -> bool:
+    """True se terminou antes do ano atual e há temporada mais nova do mesmo torneio."""
+    def ano_final(t):
+        anos = re.findall(r"\d{4}", str(t["temporada"]))
+        return int(anos[-1]) if anos else 9999
+
+    ano = ano_final(tarefa)
+    return ano < datetime.now().year and any(
+        t["id_campeonato"] == tarefa["id_campeonato"] and ano_final(t) > ano for t in tarefas
+    )
+
+
+def carregar_temporadas_encerradas() -> set[str]:
+    try:
+        return set(json.loads(ARQUIVO_TEMPORADAS_ENCERRADAS.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return set()
+
+
+def salvar_temporadas_encerradas(chaves: set[str]):
+    ARQUIVO_TEMPORADAS_ENCERRADAS.write_text(json.dumps(sorted(chaves), indent=1), encoding="utf-8")
 
 
 # =============================================================================
@@ -1843,11 +1783,7 @@ def extrair_jogadores_lineups(
             pos_pt = MAPA_POSICOES.get(pos_codigo, pos_codigo)
 
             nasc_ts = jogador.get("dateOfBirthTimestamp")
-            data_nasc = (
-                datetime.fromtimestamp(int(nasc_ts), tz=timezone.utc).strftime("%Y-%m-%d")
-                if nasc_ts
-                else None
-            )
+            data_nasc = _data_utc(nasc_ts).isoformat() if nasc_ts else None
             idade_jogo = _calcular_idade(nasc_ts, meta.get("timestamp_inicio"))
 
             mercado = jogador.get("proposedMarketValueRaw") or {}
@@ -2072,11 +2008,11 @@ def coletar_lote_jogos(
 
 
 # =============================================================================
-# FLUXO PRINCIPAL MULTI-CAMPEONATOS / MULTI-TEMPORADAS -> BIGQUERY
+# FLUXO PRINCIPAL MULTI-CAMPEONATOS / MULTI-TEMPORADAS -> MOTHERDUCK
 # =============================================================================
 
 def logar_resumo_execucao(
-    bq: BigQueryClient,
+    bq: MotherDuckClient,
     tarefas: list[dict],
     ids_iniciais: int,
     novos_jogos: int,
@@ -2110,15 +2046,15 @@ def logar_resumo_execucao(
     })
 
     logger.info("======================================================================")
-    logger.info("RESUMO DA COLETA -> BIGQUERY (%s.%s)", bq.project_id, bq.dataset_id)
+    logger.info("RESUMO DA COLETA -> MOTHERDUCK (%s.%s)", bq.project_id, bq.dataset_id)
     logger.info("  Campeonatos / temporadas no escopo : %d / %d", len({t["id_campeonato"] for t in tarefas}), len(tarefas))
-    logger.info("  Jogos já existentes no BigQuery    : %d", ids_iniciais)
+    logger.info("  Jogos já existentes no MotherDuck  : %d", ids_iniciais)
     logger.info("  Finalizados encontrados na API     : %d", total_finalizados_api)
     logger.info("  Bloqueados pela trava (duplicados) : %d", pulados_duplicidade)
     logger.info("  Descartados (W.O./administrativo)  : %d", len(ignorados_wo))
-    logger.info("  Novos gravados no BigQuery         : +%d jogos | +%d clubes | +%d jogadores", novos_jogos, novos_clubes, novos_jogadores)
+    logger.info("  Novos gravados no MotherDuck       : +%d jogos | +%d clubes | +%d jogadores", novos_jogos, novos_clubes, novos_jogadores)
     logger.info("  Falhas na execução                 : %d", len(falhas))
-    logger.info("  Tempos (desc / coleta / BQ / total): %s / %s / %s / %s (%.2fs/jogo)",
+    logger.info("  Tempos (desc / coleta / MD / total): %s / %s / %s / %s (%.2fs/jogo)",
                 _formatar_duracao(tempo_descoberta),
                 _formatar_duracao(tempo_coleta),
                 _formatar_duracao(tempo_gravacao_bq),
@@ -2142,7 +2078,7 @@ def logar_resumo_execucao(
 
     try:
         totais_bq = bq.resumo_tabelas()
-        logger.info("  Contagem atual no BigQuery (%s.%s):", bq.project_id, bq.dataset_id)
+        logger.info("  Contagem atual no MotherDuck (%s.%s):", bq.project_id, bq.dataset_id)
         for tab, qtd in totais_bq.items():
             logger.info("    - %-24s: %d", tab, qtd)
         dups = bq.auditar_duplicatas()
@@ -2152,88 +2088,8 @@ def logar_resumo_execucao(
         else:
             logger.error("  [AUDITORIA DUPLICATAS] ATENÇÃO — %d duplicata(s) detectada(s): %s", total_dups, dups)
     except Exception as exc:
-        logger.warning("  Não foi possível consultar o resumo/auditoria no BigQuery: %s", exc)
+        logger.warning("  Não foi possível consultar o resumo/auditoria no MotherDuck: %s", exc)
     logger.info("======================================================================")
-
-
-def tocar_bipe(frequencia: int = 1000, duracao_ms: int = 500) -> None:
-    """Emite um aviso sonoro ao finalizar, compatível com Windows, Linux e macOS."""
-    try:
-        if sys.platform == "win32":
-            import winsound
-            winsound.Beep(frequencia, duracao_ms)
-            return
-        if sys.platform == "darwin":
-            if shutil.which("afplay") and Path("/System/Library/Sounds/Glass.aiff").is_file():
-                subprocess.run(
-                    ["afplay", "/System/Library/Sounds/Glass.aiff"],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3, check=False,
-                )
-                return
-        else:
-            if shutil.which("canberra-gtk-play"):
-                res = subprocess.run(
-                    ["canberra-gtk-play", "-i", "complete"],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3, check=False,
-                )
-                if res.returncode == 0:
-                    return
-            som_linux = next(
-                (
-                    p for p in (
-                        "/usr/share/sounds/freedesktop/stereo/complete.oga",
-                        "/usr/share/sounds/freedesktop/stereo/bell.oga",
-                    )
-                    if Path(p).is_file()
-                ),
-                None,
-            )
-            if som_linux:
-                for player in ("pw-play", "paplay", "aplay"):
-                    if shutil.which(player):
-                        res = subprocess.run(
-                            [player, som_linux],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3, check=False,
-                        )
-                        if res.returncode == 0:
-                            return
-        print("\a", end="", flush=True)
-    except Exception:
-        pass
-
-
-def _pid_ativo(pid: int) -> bool:
-    """Verifica se um PID está em execução (Windows, Linux e macOS)."""
-    if pid <= 0:
-        return False
-    if os.name == "nt":
-        res = subprocess.run(
-            ["tasklist", "/FI", f"PID eq {pid}"],
-            capture_output=True, text=True, timeout=10,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        return str(pid) in (res.stdout or "")
-    # Em Linux, ignora processos zumbis (estado 'Z')
-    proc_stat = Path(f"/proc/{pid}/stat")
-    if proc_stat.is_file():
-        try:
-            conteudo = proc_stat.read_text(encoding="utf-8", errors="ignore")
-            pos_fim_nome = conteudo.rfind(")")
-            if pos_fim_nome != -1:
-                campos = conteudo[pos_fim_nome + 2:].split()
-                if campos and campos[0] == "Z":
-                    return False
-        except OSError:
-            pass
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
 
 
 def _adquirir_trava_execucao(caminho_lock: Path) -> Path:
@@ -2241,7 +2097,11 @@ def _adquirir_trava_execucao(caminho_lock: Path) -> Path:
     if caminho_lock.is_file():
         try:
             pid_antigo = int(caminho_lock.read_text(encoding="utf-8").strip())
-            if _pid_ativo(pid_antigo):
+            res = subprocess.run(
+                ["tasklist", "/FI", f"PID eq {pid_antigo}"],
+                capture_output=True, text=True, timeout=10,
+            )
+            if str(pid_antigo) in (res.stdout or ""):
                 raise RuntimeError(
                     f"Já existe outra coleta em execução (PID {pid_antigo}). "
                     f"Aguarde ela terminar para evitar inserções concorrentes."
@@ -2314,15 +2174,15 @@ def _executar_coleta_campeonatos_protegido(
 
     clubes_map = carregar_mapa_clubes(caminho_clubes)
 
-    bq = BigQueryClient(project_id=projeto_bq, dataset_id=dataset_bq)
+    bq = MotherDuckClient(project_id=projeto_bq, dataset_id=dataset_bq)
     if limpar_banco:
-        logger.info("Limpando tabelas de dados no BigQuery (--limpar-banco)...")
+        logger.info("Limpando tabelas de dados no MotherDuck (--limpar-banco)...")
         bq.limpar_tabelas_dados()
 
     estado = bq.carregar_estado_existente()
     bq.sincronizar_campeonatos(tarefas, estado["campeonatos"])
 
-    # Prioridade máxima para nomes customizados já salvos no BigQuery (`clubes`)
+    # Prioridade máxima para nomes customizados já salvos no MotherDuck (`clubes`)
     for cid_bq, info_clube in estado["clubes"].items():
         if info_clube.get("clube"):
             clubes_map[str(cid_bq)] = str(info_clube["clube"])
@@ -2350,6 +2210,11 @@ def _executar_coleta_campeonatos_protegido(
         rotacao_preventiva=rotacao_preventiva,
     )
 
+    # Com o banco recém-limpo, o registro de temporadas já coletadas não vale mais.
+    if limpar_banco:
+        salvar_temporadas_encerradas(set())
+    encerradas = carregar_temporadas_encerradas()
+
     bloqueado = False
     try:
         try:
@@ -2371,6 +2236,12 @@ def _executar_coleta_campeonatos_protegido(
                 "=== [%d/%d] %s | Torneio=%d Temporada=%d ===",
                 idx_t, len(tarefas), rotulo, tarefa["id_campeonato"], tarefa["id_temporada"],
             )
+
+            if chave_temporada(tarefa) in encerradas:
+                logger.info("  Temporada encerrada e já completa: pulando (use --revisar-encerradas para conferir).")
+                continue
+            falhas_antes = len(falhas)
+            urls_falhas_antes = cliente.total_urls_falhas
 
             try:
                 ids_api, t_desc = descobrir_jogos_temporada(cliente, tarefa)
@@ -2397,11 +2268,19 @@ def _executar_coleta_campeonatos_protegido(
                 pendentes = pendentes[:limite_por_temporada]
 
             logger.info(
-                "  Finalizados na API: %d (%.1fs) | Já cadastrados no BigQuery: %d | Novos a coletar: %d",
+                "  Finalizados na API: %d (%.1fs) | Já cadastrados no MotherDuck: %d | Novos a coletar: %d",
                 len(ids_api), t_desc, pulados, len(pendentes),
             )
 
+            # Só marca como encerrada se nada falhou (nem descoberta, nem coleta).
+            pode_encerrar = (
+                bool(ids_api) and limite_por_temporada is None and temporada_antiga(tarefa, tarefas)
+            )
+
             if not pendentes:
+                if pode_encerrar and cliente.total_urls_falhas == urls_falhas_antes:
+                    encerradas.add(chave_temporada(tarefa))
+                    salvar_temporadas_encerradas(encerradas)
                 continue
 
             lotes = list(dividir_em_lotes(pendentes, max(1, lote_jogos)))
@@ -2467,13 +2346,18 @@ def _executar_coleta_campeonatos_protegido(
                 total_novos_clubes += ins_c
                 total_novos_jogadores += ins_jg
                 logger.info(
-                    "  Temporada gravada no BigQuery (%s.%s): +%d jogos, +%d clubes, +%d jogadores | Acumulado: %d jogos, %d clubes, %d jogadores (%.1fs).",
+                    "  Temporada gravada no MotherDuck (%s.%s): +%d jogos, +%d clubes, +%d jogadores | Acumulado: %d jogos, %d clubes, %d jogadores (%.1fs).",
                     bq.project_id, bq.dataset_id, ins_j, ins_c, ins_jg,
                     len(estado["ids_jogos"]), len(estado["clubes"]), len(estado["jogadores"]), dur_bq,
                 )
 
             if interrompido:
                 break
+
+            if (pode_encerrar and len(falhas) == falhas_antes
+                    and cliente.total_urls_falhas == urls_falhas_antes):
+                encerradas.add(chave_temporada(tarefa))
+                salvar_temporadas_encerradas(encerradas)
     finally:
         total_req_sessao = cliente.total_requests
         total_rotacoes = cliente.total_rotacoes
@@ -2507,29 +2391,33 @@ def _executar_coleta_campeonatos_protegido(
         concorrencia_ini=concorrencia,
         concorrencia_fim=conc_final,
     )
+    bq.close()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="ScoutMatch — Coleta incremental multi-campeonatos/temporadas no Sofascore direto para o BigQuery"
+        description="ScoutMatch — Coleta incremental multi-campeonatos/temporadas no Sofascore direto para o MotherDuck"
     )
     parser.add_argument("--campeonatos", default=str(ARQUIVO_CAMPEONATOS_PADRAO), help="Caminho do campeonatos.json")
     parser.add_argument("--clubes", default=str(ARQUIVO_CLUBES_PADRAO), help="Caminho do clubes.json")
-    parser.add_argument("--projeto", default=None, help="Projeto GCP do BigQuery (padrão: .env / futebol-515411)")
-    parser.add_argument("--dataset", default=None, help="Dataset do BigQuery (padrão: .env / futebol)")
+    parser.add_argument("--projeto", default=None, help="Identificador de origem (padrão: motherduck)")
+    parser.add_argument("--dataset", default=None, help="Database no MotherDuck (padrão: .env / futebol)")
     parser.add_argument(
         "--torneios",
         default="",
         help="Opcional: filtrar IDs de torneios separados por vírgula (ex.: 325,52). Vazio = todos do JSON.",
     )
-    parser.add_argument("--lote-jogos", type=int, default=10, help="Jogos buscados por lote paralelo (padrão: 10)")
-    parser.add_argument("--concorrencia", type=int, default=8, help="Requisições simultâneas no navegador (padrão: 8)")
-    parser.add_argument("--stagger-ms", type=int, default=60, help="Intervalo em ms entre requisições no lote (padrão: 60)")
-    parser.add_argument("--pausa-lote", type=float, default=0.5, help="Pausa em segundos entre lotes (padrão: 0.5)")
+    parser.add_argument("--lote-jogos", type=int, default=20, help="Jogos buscados por lote paralelo (padrão: 20; acima disso o navegador pode cair)")
+    parser.add_argument("--concorrencia", type=int, default=2, help="Requisições simultâneas no navegador (padrão: 2)")
+    parser.add_argument("--stagger-ms", type=int, default=500, help="Intervalo em ms entre requisições no lote (padrão: 500)")
+    parser.add_argument("--pausa-lote", type=float, default=3.0, help="Pausa em segundos entre lotes (padrão: 3)")
     parser.add_argument("--rotacao-preventiva", type=int, default=0, help="Renovar sessão a cada N req (0 = só em 403/429)")
     parser.add_argument("--limite-por-temporada", type=int, default=None, help="Opcional: limita a N jogos novos por temporada")
     parser.add_argument("--limpar-banco", action="store_true", help="Apaga os dados das tabelas de jogos/clubes/jogadores/stats no BigQuery antes de começar (mantém continentes e paises)")
+    parser.add_argument("--revisar-encerradas", action="store_true", help="Redescobre também as temporadas antigas já marcadas como completas")
     args = parser.parse_args()
+    if args.revisar_encerradas:
+        ARQUIVO_TEMPORADAS_ENCERRADAS.unlink(missing_ok=True)
 
     filtro_ids = None
     if args.torneios.strip():
@@ -2551,4 +2439,7 @@ if __name__ == "__main__":
             limpar_banco=args.limpar_banco,
         )
     finally:
-        tocar_bipe(1000, 500)
+        import winsound
+
+        # Bipe de 1000 Hz por 500 ms
+        winsound.Beep(1000, 500)

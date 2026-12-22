@@ -1,4 +1,4 @@
-"""Camada de acesso ao BigQuery para o Web App ScoutMatch.
+"""Camada de acesso ao MotherDuck / DuckDB para o Web App ScoutMatch.
 
 Recursos de performance:
   - Cache em 2 níveis (memória + disco em `.bq_cache/`, TTL padrão 30 min)
@@ -26,35 +26,34 @@ BQ_CACHE_DIR.mkdir(exist_ok=True)
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from bigquery_db import BigQueryClient  # noqa: E402
+from motherduck_db import MotherDuckClient  # noqa: E402
 
 _CLIENT_LOCK = threading.Lock()
-_CLIENT: BigQueryClient | None = None
+_CLIENT: MotherDuckClient | None = None
 
 _CACHE_LOCK = threading.Lock()
 _CACHE: dict[str, tuple[float, Any]] = {}
 _KEY_LOCKS_GUARD = threading.Lock()
 _KEY_LOCKS: dict[str, threading.Lock] = {}
 
-_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="bq_pool")
+_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="md_pool")
 DEFAULT_TTL = 1800.0  # 30 minutos (limpável a qualquer momento pelo botão Atualizar)
 
 
-def get_client() -> BigQueryClient:
+def get_client() -> MotherDuckClient:
     global _CLIENT
     with _CLIENT_LOCK:
         if _CLIENT is None:
-            _CLIENT = BigQueryClient()
+            _CLIENT = MotherDuckClient()
         return _CLIENT
 
 
 def tbl(nome: str) -> str:
-    c = get_client()
-    return f"`{c.project_id}.{c.dataset_id}.{nome}`"
+    return get_client().tbl_ref(nome)
 
 
 def sql_str(valor: str) -> str:
-    escapado = str(valor).replace("\\", "\\\\").replace("'", "\\'")
+    escapado = str(valor).replace("'", "''")
     return f"'{escapado}'"
 
 

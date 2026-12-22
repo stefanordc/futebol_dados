@@ -132,8 +132,8 @@ def _buscar_precedentes_internacionais(
           FROM jog_partidas
           WHERE pais IN ({db.sql_str(pais_origem)}, {db.sql_str(pais_destino)})
           GROUP BY 1
-          HAVING COUNTIF(pais = {db.sql_str(pais_origem)}) >= 4
-             AND COUNTIF(pais = {db.sql_str(pais_destino)}) >= 4
+          HAVING COUNT(*) FILTER (WHERE pais = {db.sql_str(pais_origem)}) >= 4
+             AND COUNT(*) FILTER (WHERE pais = {db.sql_str(pais_destino)}) >= 4
         ),
         ord AS (
           SELECT
@@ -145,7 +145,7 @@ def _buscar_precedentes_internacionais(
         stints_raw AS (
           SELECT
             *,
-            SUM(IF(prev_pais IS NULL OR pais != prev_pais, 1, 0))
+            SUM(CASE WHEN prev_pais IS NULL OR pais != prev_pais THEN 1 ELSE 0 END)
               OVER (PARTITION BY id_jogador ORDER BY data_partida ASC, id_jogo ASC) AS stint_seq
           FROM ord
         ),
@@ -154,15 +154,15 @@ def _buscar_precedentes_internacionais(
             id_jogador,
             stint_seq,
             ANY_VALUE(pais) AS pais,
-            ARRAY_AGG(posicao IGNORE NULLS ORDER BY data_partida DESC LIMIT 1)[SAFE_OFFSET(0)] AS posicao,
-            ARRAY_AGG(id_clube ORDER BY data_partida DESC LIMIT 1)[OFFSET(0)] AS id_clube_fim,
-            ARRAY_AGG(clube ORDER BY data_partida DESC LIMIT 1)[OFFSET(0)] AS clube_fim,
-            ARRAY_AGG(id_clube ORDER BY data_partida ASC LIMIT 1)[OFFSET(0)] AS id_clube_ini,
-            ARRAY_AGG(clube ORDER BY data_partida ASC LIMIT 1)[OFFSET(0)] AS clube_ini,
-            ARRAY_AGG(campeonato ORDER BY data_partida DESC LIMIT 1)[OFFSET(0)] AS campeonato_fim,
-            ARRAY_AGG(campeonato ORDER BY data_partida ASC LIMIT 1)[OFFSET(0)] AS campeonato_ini,
-            ARRAY_AGG(temporada ORDER BY data_partida DESC LIMIT 1)[OFFSET(0)] AS temp_fim,
-            ARRAY_AGG(temporada ORDER BY data_partida ASC LIMIT 1)[OFFSET(0)] AS temp_ini,
+            list(posicao ORDER BY data_partida DESC) FILTER (WHERE posicao IS NOT NULL)[1] AS posicao,
+            list(id_clube ORDER BY data_partida DESC)[1] AS id_clube_fim,
+            list(clube ORDER BY data_partida DESC)[1] AS clube_fim,
+            list(id_clube ORDER BY data_partida ASC)[1] AS id_clube_ini,
+            list(clube ORDER BY data_partida ASC)[1] AS clube_ini,
+            list(campeonato ORDER BY data_partida DESC)[1] AS campeonato_fim,
+            list(campeonato ORDER BY data_partida ASC)[1] AS campeonato_ini,
+            list(temporada ORDER BY data_partida DESC)[1] AS temp_fim,
+            list(temporada ORDER BY data_partida ASC)[1] AS temp_ini,
             MIN(data_partida) AS d_ini,
             MAX(data_partida) AS d_fim,
             AVG(idade_na_partida) AS idade_media,
@@ -223,7 +223,7 @@ def _buscar_precedentes_internacionais(
             ON b.id_jogador = a.id_jogador
            AND b.stint_seq > a.stint_seq
            AND b.stint_seq <= a.stint_seq + 2
-           AND DATE_DIFF(b.d_ini, a.d_fim, DAY) <= 900
+           AND (b.d_ini - a.d_fim) <= 900
           WHERE a.pais = {db.sql_str(pais_origem)}
             AND b.pais = {db.sql_str(pais_destino)}
             AND (a.posicao = {db.sql_str(posicao)} OR b.posicao = {db.sql_str(posicao)})
@@ -231,8 +231,8 @@ def _buscar_precedentes_internacionais(
             AND b.rating IS NOT NULL
         )
         SELECT
-          p.* EXCEPT (rn),
-          COALESCE(jog.nome_jogador, CAST(p.id_jogador AS STRING)) AS nome_jogador,
+          p.* EXCLUDE (rn),
+          COALESCE(jog.nome_jogador, CAST(p.id_jogador AS VARCHAR)) AS nome_jogador,
           COALESCE(co.clube, p.clube_origem) AS clube_origem_of,
           COALESCE(cd.clube, p.clube_destino) AS clube_destino_of
         FROM pares p
@@ -321,10 +321,10 @@ def _buscar_precedentes_domesticos(
             ej.id_jogador,
             ej.id_clube,
             ANY_VALUE(ej.clube) AS clube,
-            ARRAY_AGG(ej.posicao IGNORE NULLS ORDER BY ej.data_partida DESC LIMIT 1)[SAFE_OFFSET(0)] AS posicao,
-            ARRAY_AGG(ej.campeonato ORDER BY ej.data_partida DESC LIMIT 1)[OFFSET(0)] AS liga,
-            ARRAY_AGG(ej.temporada ORDER BY ej.data_partida ASC LIMIT 1)[OFFSET(0)] AS temp_ini,
-            ARRAY_AGG(ej.temporada ORDER BY ej.data_partida DESC LIMIT 1)[OFFSET(0)] AS temp_fim,
+            list(ej.posicao ORDER BY ej.data_partida DESC) FILTER (WHERE ej.posicao IS NOT NULL)[1] AS posicao,
+            list(ej.campeonato ORDER BY ej.data_partida DESC)[1] AS liga,
+            list(ej.temporada ORDER BY ej.data_partida ASC)[1] AS temp_ini,
+            list(ej.temporada ORDER BY ej.data_partida DESC)[1] AS temp_fim,
             MIN(ej.data_partida) AS d_ini,
             MAX(ej.data_partida) AS d_fim,
             MAX(ej.idade_na_partida) AS idade_fim,
@@ -384,8 +384,8 @@ def _buscar_precedentes_domesticos(
             AND a.rating IS NOT NULL AND b.rating IS NOT NULL
         )
         SELECT
-          p.* EXCEPT (rn),
-          COALESCE(jog.nome_jogador, CAST(p.id_jogador AS STRING)) AS nome_jogador,
+          p.* EXCLUDE (rn),
+          COALESCE(jog.nome_jogador, CAST(p.id_jogador AS VARCHAR)) AS nome_jogador,
           COALESCE(co.clube, p.clube_origem) AS clube_origem_of,
           COALESCE(cd.clube, p.clube_destino) AS clube_destino_of
         FROM pares p

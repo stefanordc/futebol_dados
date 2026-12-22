@@ -108,13 +108,13 @@ def _calcular_forca_ligas() -> dict[int, dict[str, Any]]:
           SELECT
             j.id_campeonato,
             COUNT(DISTINCT ej.id_jogador) AS atletas,
-            AVG(IF(ej.valor_mercado_estimado > 0, LOG10(ej.valor_mercado_estimado), NULL)) AS avg_log_val,
-            APPROX_QUANTILES(IF(ej.valor_mercado_estimado > 0, ej.valor_mercado_estimado, NULL), 100)[OFFSET(75)] AS p75_val,
-            APPROX_QUANTILES(IF(ej.valor_mercado_estimado > 0, ej.valor_mercado_estimado, NULL), 100)[OFFSET(90)] AS p90_val,
-            AVG(IF(ej.minutos_jogados >= 45, ej.rating, NULL)) AS avg_rat
+            AVG(CASE WHEN ej.valor_mercado_estimado > 0 THEN LOG10(ej.valor_mercado_estimado) ELSE NULL END) AS avg_log_val,
+            QUANTILE_CONT(CASE WHEN ej.valor_mercado_estimado > 0 THEN ej.valor_mercado_estimado ELSE NULL END, 0.75) AS p75_val,
+            QUANTILE_CONT(CASE WHEN ej.valor_mercado_estimado > 0 THEN ej.valor_mercado_estimado ELSE NULL END, 0.90) AS p90_val,
+            AVG(CASE WHEN ej.minutos_jogados >= 45 THEN ej.rating ELSE NULL END) AS avg_rat
           FROM {t_ej} ej
           JOIN {t_j} j ON j.id_jogo = ej.id_jogo
-          WHERE j.data_partida >= DATE('2021-01-01')
+          WHERE j.data_partida >= DATE '2021-01-01'
           GROUP BY 1
         )
         SELECT
@@ -221,7 +221,7 @@ def _calcular_forca_clubes() -> dict[int, dict[str, Any]]:
             j.gols_visitante AS gc,
             CASE WHEN j.gols_mandante > j.gols_visitante THEN 3 WHEN j.gols_mandante = j.gols_visitante THEN 1 ELSE 0 END AS pts
           FROM {t_j} j
-          WHERE j.data_partida >= DATE('2023-01-01') AND j.gols_mandante IS NOT NULL AND j.gols_visitante IS NOT NULL
+          WHERE j.data_partida >= DATE '2023-01-01' AND j.gols_mandante IS NOT NULL AND j.gols_visitante IS NOT NULL
           UNION ALL
           SELECT
             j.id_jogo,
@@ -235,7 +235,7 @@ def _calcular_forca_clubes() -> dict[int, dict[str, Any]]:
             j.gols_mandante AS gc,
             CASE WHEN j.gols_visitante > j.gols_mandante THEN 3 WHEN j.gols_visitante = j.gols_mandante THEN 1 ELSE 0 END AS pts
           FROM {t_j} j
-          WHERE j.data_partida >= DATE('2023-01-01') AND j.gols_mandante IS NOT NULL AND j.gols_visitante IS NOT NULL
+          WHERE j.data_partida >= DATE '2023-01-01' AND j.gols_mandante IS NOT NULL AND j.gols_visitante IS NOT NULL
         ),
         ec_paired AS (
           SELECT
@@ -247,15 +247,15 @@ def _calcular_forca_clubes() -> dict[int, dict[str, Any]]:
             b.xg AS xg_contra
           FROM {t_ec} a
           LEFT JOIN {t_ec} b ON b.id_jogo = a.id_jogo AND b.id_clube != a.id_clube AND b.periodo = 'Completo'
-          WHERE a.periodo = 'Completo' AND a.data_partida >= DATE('2023-01-01')
+          WHERE a.periodo = 'Completo' AND a.data_partida >= DATE '2023-01-01'
         ),
         agg_j AS (
           SELECT
             jc.id_clube,
-            ARRAY_AGG(jc.id_campeonato ORDER BY jc.data_partida DESC LIMIT 1)[OFFSET(0)] AS id_campeonato,
-            ARRAY_AGG(jc.campeonato ORDER BY jc.data_partida DESC LIMIT 1)[OFFSET(0)] AS campeonato,
-            ARRAY_AGG(jc.pais ORDER BY jc.data_partida DESC LIMIT 1)[OFFSET(0)] AS pais_liga,
-            ARRAY_AGG(jc.divisao ORDER BY jc.data_partida DESC LIMIT 1)[OFFSET(0)] AS divisao,
+            list(jc.id_campeonato ORDER BY jc.data_partida DESC)[1] AS id_campeonato,
+            list(jc.campeonato ORDER BY jc.data_partida DESC)[1] AS campeonato,
+            list(jc.pais ORDER BY jc.data_partida DESC)[1] AS pais_liga,
+            list(jc.divisao ORDER BY jc.data_partida DESC)[1] AS divisao,
             COUNT(*) AS jogos,
             AVG(jc.pts) AS ppg,
             AVG(jc.gp - jc.gc) AS gd_jogo,
@@ -270,11 +270,11 @@ def _calcular_forca_clubes() -> dict[int, dict[str, Any]]:
         val_cl AS (
           SELECT
             ej.id_clube,
-            AVG(IF(ej.valor_mercado_estimado > 0, LOG10(ej.valor_mercado_estimado), NULL)) AS avg_log_val,
-            APPROX_QUANTILES(IF(ej.valor_mercado_estimado > 0, ej.valor_mercado_estimado, NULL), 100)[OFFSET(75)] AS p75_val,
-            AVG(IF(ej.titular = 'Sim' AND ej.minutos_jogados >= 45, ej.rating, NULL)) AS rating_titulares
+            AVG(CASE WHEN ej.valor_mercado_estimado > 0 THEN LOG10(ej.valor_mercado_estimado) ELSE NULL END) AS avg_log_val,
+            QUANTILE_CONT(CASE WHEN ej.valor_mercado_estimado > 0 THEN ej.valor_mercado_estimado ELSE NULL END, 0.75) AS p75_val,
+            AVG(CASE WHEN ej.titular = 'Sim' AND ej.minutos_jogados >= 45 THEN ej.rating ELSE NULL END) AS rating_titulares
           FROM {t_ej} ej
-          WHERE ej.data_partida >= DATE('2023-01-01')
+          WHERE ej.data_partida >= DATE '2023-01-01'
           GROUP BY 1
         )
         SELECT
