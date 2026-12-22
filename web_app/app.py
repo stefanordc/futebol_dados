@@ -9,6 +9,7 @@ Backend FastAPI conectado diretamente ao BigQuery (`futebol-515411.futebol`) com
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -49,31 +50,27 @@ _IMG_HTTP = httpx.Client(
     },
 )
 _IMG_TYPES = {"team", "player", "unique-tournament", "manager"}
+_FLAG_CODE_RE = re.compile(r"^[a-z]{2}(-[a-z]{3})?$")
 
 
 def _preaquecer_cache_bg() -> None:
     def _run():
         try:
+            # 1. Prioridade máxima: catálogos leves/muito acessados (carregam em ms do .pkl em disco)
             db.run_parallel({
+                "jogadores_cat": queries_bq._carregar_catalogo_jogadores,
+                "tecnicos_cat": lambda: queries_bq.stats_tecnicos(min_jogos=1, limite=0),
+                "ligas": queries_bq.listar_ligas,
                 "forca_ligas": analytics_contexto.obter_forca_ligas,
                 "forca_clubes": analytics_contexto.obter_forca_clubes,
                 "talentos": analytics_talentos.obter_indice_talentos,
-                "ligas": queries_bq.listar_ligas,
+            })
+            db.run_parallel({
                 "resumo": queries_bq.resumo_painel,
                 "clubes": lambda: queries_bq.listar_clubes(),
                 "jogos": lambda: queries_bq.listar_jogos(limite=100),
+                "painel_idades": analytics_talentos.obter_painel_idades,
             })
-            # Pré-aquecer o painel de idades ±1 ano em seguida (para abertura instantânea do dossiê)
-            try:
-                analytics_talentos.obter_painel_idades()
-            except Exception as exc_p:
-                logger.warning("Pré-aquecimento painel idades: %s", exc_p)
-            # Pré-aquecer a classificação das ligas ativas também
-            for l in queries_bq.listar_ligas()[:6]:
-                try:
-                    queries_bq.detalhe_liga(l["id_campeonato"])
-                except Exception:
-                    pass
         except Exception as exc:
             logger.warning("Pré-aquecimento parcial: %s", exc)
 
@@ -105,6 +102,59 @@ def _img_lock(key: str) -> threading.Lock:
             lk = threading.Lock()
             _IMG_LOCKS[key] = lk
         return lk
+
+
+@app.get("/api/img/flag/{code}")
+def api_bandeira_proxy(code: str):
+    c = (code or "").strip().lower()
+    if not _FLAG_CODE_RE.match(c):
+        raise HTTPException(status_code=400, detail="Código de bandeira inválido")
+
+    chave = f"flag_{c}"
+    bin_path = IMG_CACHE_DIR / f"{chave}.bin"
+    ct_path = IMG_CACHE_DIR / f"{chave}.ct"
+    miss_path = IMG_CACHE_DIR / f"{chave}.404"
+
+    if bin_path.is_file():
+        ct = ct_path.read_text(encoding="utf-8").strip() if ct_path.is_file() else "image/png"
+        return Response(
+            content=bin_path.read_bytes(),
+            media_type=ct,
+            headers={"Cache-Control": "public, max-age=2592000, immutable"},
+        )
+    if miss_path.is_file() and (time.time() - miss_path.stat().st_mtime) < 86400:
+        raise HTTPException(status_code=404, detail="Bandeira indisponível")
+
+    with _img_lock(chave):
+        if bin_path.is_file():
+            ct = ct_path.read_text(encoding="utf-8").strip() if ct_path.is_file() else "image/png"
+            return Response(
+                content=bin_path.read_bytes(),
+                media_type=ct,
+                headers={"Cache-Control": "public, max-age=2592000, immutable"},
+            )
+        urls = (
+            f"https://flagcdn.com/w40/{c}.png",
+            f"https://flagcdn.com/w80/{c}.png",
+        )
+        for url in urls:
+            with _IMG_SEM:
+                try:
+                    resp = _IMG_HTTP.get(url)
+                    ct = resp.headers.get("content-type", "image/png").split(";")[0].strip()
+                    if resp.status_code == 200 and resp.content and ct.startswith("image/"):
+                        bin_path.write_bytes(resp.content)
+                        ct_path.write_text(ct, encoding="utf-8")
+                        miss_path.unlink(missing_ok=True)
+                        return Response(
+                            content=resp.content,
+                            media_type=ct,
+                            headers={"Cache-Control": "public, max-age=2592000, immutable"},
+                        )
+                except httpx.HTTPError:
+                    pass
+        miss_path.write_text("404", encoding="utf-8")
+    raise HTTPException(status_code=404, detail="Bandeira não encontrada")
 
 
 @app.get("/api/img/{tipo}/{entity_id}")
@@ -236,8 +286,18 @@ def pagina_fisico():
 
 
 @app.get("/jogadores")
-def redir_jogadores():
-    return RedirectResponse(url="/", status_code=307)
+def pagina_jogadores():
+    return FileResponse(TEMPLATES / "jogadores.html")
+
+
+@app.get("/tecnicos")
+def pagina_tecnicos():
+    return FileResponse(TEMPLATES / "tecnicos.html")
+
+
+@app.get("/tecnico/{tecnico_id}")
+def pagina_tecnico(tecnico_id: int):
+    return FileResponse(TEMPLATES / "tecnico.html")
 
 
 # =============================================================================
@@ -263,6 +323,8 @@ def api_talentos(
     nacionalidade: str | None = None,
     min_minutos: int = Query(180, ge=0, le=5000),
     busca: str | None = None,
+    busca_jogador: str | None = None,
+    busca_clube: str | None = None,
     ordenar: str = "potencial",
     ordem: str = "desc",
     limite: int = Query(120, ge=10, le=500),
@@ -277,6 +339,8 @@ def api_talentos(
         nacionalidade=nacionalidade or None,
         min_minutos=min_minutos,
         busca=busca,
+        busca_jogador=busca_jogador,
+        busca_clube=busca_clube,
         ordenar=ordenar,
         ordem=ordem,
         limite=limite,
@@ -325,10 +389,86 @@ def api_renomear_clube(clube_id: int, payload: RenomearPayload):
 
 
 @app.get("/api/jogador/{jogador_id}")
-def api_jogador(jogador_id: int, temporada: str | None = None):
-    dados = queries_bq.detalhe_jogador(jogador_id, temporada=temporada or None)
+def api_jogador(
+    jogador_id: int,
+    temporada: str | None = None,
+    clube_id: int | None = None,
+):
+    dados = queries_bq.detalhe_jogador(
+        jogador_id,
+        temporada=temporada or None,
+        clube_id=clube_id,
+    )
     if not dados:
-        raise HTTPException(status_code=404, detail="Atleta não encontrado no BigQuery")
+        raise HTTPException(status_code=404, detail="Atleta não encontrado no banco")
+    return dados
+
+
+@app.get("/api/jogadores")
+def api_jogadores(
+    nome: str | None = None,
+    nacionalidade: str | None = None,
+    posicao: str | None = None,
+    clube_atual: str | None = None,
+    clube_passagem: str | None = None,
+    ordenar: str = "jogos",
+    ordem: str = "desc",
+    pagina: int = Query(1, ge=1, le=5000),
+    por_pagina: int = Query(50, ge=10, le=100),
+    incluir_filtros: bool = Query(True),
+):
+    return queries_bq.listar_jogadores_paginado(
+        nome=nome or None,
+        nacionalidade=nacionalidade or None,
+        posicao=posicao or None,
+        clube_atual=clube_atual or None,
+        clube_passagem=clube_passagem or None,
+        ordenar=ordenar,
+        ordem=ordem,
+        pagina=pagina,
+        por_pagina=por_pagina,
+        incluir_filtros=incluir_filtros,
+    )
+
+
+@app.get("/api/tecnicos")
+def api_tecnicos(
+    nome: str | None = None,
+    clube: str | None = None,
+    nacionalidade: str | None = None,
+    campeonato_id: int | None = None,
+    temporada: str | None = None,
+    ordenar: str = "jogos",
+    ordem: str = "desc",
+    pagina: int = Query(1, ge=1, le=2000),
+    por_pagina: int = Query(50, ge=10, le=100),
+):
+    return queries_bq.listar_tecnicos_paginado(
+        nome=nome or None,
+        clube=clube or None,
+        nacionalidade=nacionalidade or None,
+        campeonato_id=campeonato_id,
+        temporada=temporada or None,
+        ordenar=ordenar,
+        ordem=ordem,
+        pagina=pagina,
+        por_pagina=por_pagina,
+    )
+
+
+@app.get("/api/tecnico/{tecnico_id}")
+def api_tecnico(
+    tecnico_id: int,
+    temporada: str | None = None,
+    clube_id: int | None = None,
+):
+    dados = queries_bq.detalhe_tecnico(
+        tecnico_id,
+        temporada=temporada or None,
+        clube_id=clube_id,
+    )
+    if not dados:
+        raise HTTPException(status_code=404, detail="Técnico não encontrado no banco")
     return dados
 
 
@@ -403,8 +543,19 @@ def api_clube(clube_id: int, temporada: str | None = None):
 def api_stats_tecnicos(
     campeonato_id: int | None = None,
     temporada: str | None = None,
+    busca_tecnico: str | None = None,
+    busca_clube: str | None = None,
+    nacionalidade: str | None = None,
 ):
-    return {"itens": queries_bq.stats_tecnicos(campeonato_id=campeonato_id, temporada=temporada or None)}
+    return {
+        "itens": queries_bq.stats_tecnicos(
+            campeonato_id=campeonato_id,
+            temporada=temporada or None,
+            busca_tecnico=busca_tecnico or None,
+            busca_clube=busca_clube or None,
+            nacionalidade=nacionalidade or None,
+        )
+    }
 
 
 @app.get("/api/rankings")
@@ -522,6 +673,11 @@ async def cache_static(request, call_next):
 
 
 if __name__ == "__main__":
+    import os
     import uvicorn
 
-    uvicorn.run("app:app", host="127.0.0.1", port=8000, reload=True)
+    # No Windows, reload=True envia CTRL_C_EVENT ao console compartilhado ao recarregar,
+    # o que derruba processos pai/CLI (ex.: agy) rodando na mesma sessão de terminal.
+    # Ative apenas em uma aba separada com UVICORN_RELOAD=1 ou `uvicorn app:app --reload`.
+    use_reload = os.getenv("UVICORN_RELOAD", "").strip().lower() in {"1", "true", "yes"}
+    uvicorn.run("app:app", host="127.0.0.1", port=8000, reload=use_reload)

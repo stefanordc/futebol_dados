@@ -283,3 +283,82 @@ export function legendaShotmap() {
     `<span><i style="background:${c}"></i>${esc(k)}</span>`
   ).join('')}</div>`;
 }
+
+/* ---------- Bandeiras de Países (PT-BR / EN -> ISO FlagCDN) ---------- */
+const PAIS_ISO = {
+  'afeganistao': 'af', 'africa do sul': 'za', 'albania': 'al', 'alemanha': 'de',
+  'andorra': 'ad', 'angola': 'ao', 'antigua e barbuda': 'ag', 'arabia saudita': 'sa',
+  'argelia': 'dz', 'argentina': 'ar', 'armenia': 'am', 'aruba': 'aw', 'australia': 'au',
+  'austria': 'at', 'azerbaijao': 'az', 'bahamas': 'bs', 'bahrein': 'bh', 'bangladesh': 'bd',
+  'barbados': 'bb', 'belgica': 'be', 'belize': 'bz', 'benin': 'bj', 'bermudas': 'bm',
+  'bielorrussia': 'by', 'bolivia': 'bo', 'bosnia e herzegovina': 'ba', 'bosnia': 'ba',
+  'botsuana': 'bw', 'brasil': 'br', 'brazil': 'br', 'brunei': 'bn', 'bulgaria': 'bg',
+  'burkina faso': 'bf', 'burundi': 'bi', 'butao': 'bt', 'cabo verde': 'cv', 'camaroes': 'cm',
+  'camboja': 'kh', 'canada': 'ca', 'catar': 'qa', 'qatar': 'qa', 'cazaquistao': 'kz',
+  'chade': 'td', 'chile': 'cl', 'china': 'cn', 'chipre': 'cy', 'colombia': 'co',
+  'comores': 'km', 'congo': 'cg', 'republica democratica do congo': 'cd', 'rd congo': 'cd',
+  'coreia do norte': 'kp', 'coreia do sul': 'kr', 'south korea': 'kr', 'costa do marfim': 'ci',
+  'costa rica': 'cr', 'croacia': 'hr', 'cuba': 'cu', 'curacao': 'cw', 'dinamarca': 'dk',
+  'djibuti': 'dj', 'dominica': 'dm', 'egito': 'eg', 'el salvador': 'sv',
+  'emirados arabes unidos': 'ae', 'equador': 'ec', 'eritreia': 'er', 'escocia': 'gb-sct',
+  'scotland': 'gb-sct', 'eslovaquia': 'sk', 'eslovenia': 'si', 'espanha': 'es', 'spain': 'es',
+  'estados unidos': 'us', 'eua': 'us', 'usa': 'us', 'estonia': 'ee', 'etiopia': 'et',
+  'fiji': 'fj', 'filipinas': 'ph', 'finlandia': 'fi', 'franca': 'fr', 'france': 'fr',
+  'gabao': 'ga', 'gambia': 'gm', 'gana': 'gh', 'georgia': 'ge', 'gibraltar': 'gi',
+  'granada': 'gd', 'grecia': 'gr', 'guadalupe': 'gp', 'guam': 'gu', 'guatemala': 'gt',
+  'guiana': 'gy', 'guiana francesa': 'gf', 'guine': 'gn', 'guine-bissau': 'gw',
+  'guine equatorial': 'gq', 'haiti': 'ht', 'holanda': 'nl', 'paises baixos': 'nl',
+  'netherlands': 'nl', 'honduras': 'hn', 'hong kong': 'hk', 'hungria': 'hu', 'iemen': 'ye',
+  'ilhas faroe': 'fo', 'ilhas feroe': 'fo', 'india': 'in', 'indonesia': 'id',
+  'inglaterra': 'gb-eng', 'england': 'gb-eng', 'ira': 'ir', 'iraque': 'iq', 'irlanda': 'ie',
+  'irlanda do norte': 'gb-nir', 'northern ireland': 'gb-nir', 'islandia': 'is', 'israel': 'il',
+  'italia': 'it', 'italy': 'it', 'jamaica': 'jm', 'japao': 'jp', 'japan': 'jp',
+  'jordania': 'jo', 'kosovo': 'xk', 'kuwait': 'kw', 'laos': 'la', 'lesoto': 'ls',
+  'letonia': 'lv', 'libano': 'lb', 'liberia': 'lr', 'libia': 'ly', 'liechtenstein': 'li',
+  'lituania': 'lt', 'luxemburgo': 'lu', 'macau': 'mo', 'macedonia do norte': 'mk',
+  'macedonia': 'mk', 'madagascar': 'mg', 'malasia': 'my', 'malaui': 'mw', 'maldivas': 'mv',
+  'mali': 'ml', 'malta': 'mt', 'marrocos': 'ma', 'martinica': 'mq', 'mauricio': 'mu',
+  'mauritania': 'mr', 'mexico': 'mx', 'mianmar': 'mm', 'mocambique': 'mz', 'moldavia': 'md',
+  'monaco': 'mc', 'mongolia': 'mn', 'montenegro': 'me', 'montserrat': 'ms', 'namibia': 'na',
+  'nepal': 'np', 'nicaragua': 'ni', 'niger': 'ne', 'nigeria': 'ng', 'noruega': 'no',
+  'nova caledonia': 'nc', 'nova zelandia': 'nz', 'oma': 'om', 'pais de gales': 'gb-wls',
+  'gales': 'gb-wls', 'wales': 'gb-wls', 'palestina': 'ps', 'panama': 'pa',
+  'papua nova guine': 'pg', 'paquistao': 'pk', 'paraguai': 'py', 'peru': 'pe',
+  'polonia': 'pl', 'porto rico': 'pr', 'portugal': 'pt', 'quenia': 'ke', 'quirguistao': 'kg',
+  'reino unido': 'gb', 'republica centro-africana': 'cf', 'republica dominicana': 'do',
+  'republica tcheca': 'cz', 'tchequia': 'cz', 'romenia': 'ro', 'ruanda': 'rw', 'russia': 'ru',
+  'samoa': 'ws', 'san marino': 'sm', 'santa lucia': 'lc', 'sao cristovao e nevis': 'kn',
+  'sao tome e principe': 'st', 'sao vicente e granadinas': 'vc', 'senegal': 'sn',
+  'serra leoa': 'sl', 'servia': 'rs', 'singapura': 'sg', 'siria': 'sy', 'somalia': 'so',
+  'sri lanka': 'lk', 'sudao': 'sd', 'sudao do sul': 'ss', 'suecia': 'se', 'suica': 'ch',
+  'suriname': 'sr', 'tailandia': 'th', 'taiwan': 'tw', 'tajiquistao': 'tj', 'tanzania': 'tz',
+  'timor-leste': 'tl', 'togo': 'tg', 'tonga': 'to', 'trinidad e tobago': 'tt', 'tunisia': 'tn',
+  'turcomenistao': 'tm', 'turquia': 'tr', 'turkiye': 'tr', 'ucrania': 'ua', 'uganda': 'ug',
+  'uruguai': 'uy', 'uzbequistao': 'uz', 'vanuatu': 'vu', 'venezuela': 've', 'vietna': 'vn',
+  'zambia': 'zm', 'zimbabue': 'zw',
+};
+
+function normPais(nome) {
+  return String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+export function codigoPaisISO(pais) {
+  if (!pais) return null;
+  const k = normPais(pais);
+  return PAIS_ISO[k] || null;
+}
+
+export function bandeiraPais(pais, size = 'sm') {
+  if (!pais) return '';
+  const code = codigoPaisISO(pais);
+  if (!code) {
+    return `<span class="sm-flag-fallback sm-flag-${size}" title="${esc(pais)}">${esc(pais.slice(0, 2).toUpperCase())}</span>`;
+  }
+  return `<img class="sm-flag sm-flag-${size}" src="/api/img/flag/${code}" alt="${esc(pais)}" title="${esc(pais)}" loading="lazy">`;
+}
+
+export function fmtAltura(cm) {
+  if (cm === null || cm === undefined || Number(cm) <= 0) return '—';
+  const n = Math.round(Number(cm));
+  return `${(n / 100).toFixed(2).replace('.', ',')} m (${n} cm)`;
+}

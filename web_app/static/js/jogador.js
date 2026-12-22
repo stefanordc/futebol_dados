@@ -1,15 +1,23 @@
-/* ScoutMatch — Dossiê Completo do Atleta, Pares na Mesma Idade (±1 ano) & Simulador de Transferência */
+/* ScoutMatch — Perfil Estatístico Completo + Dossiê de Talentos, Projeção de Carreira & Simulador de Transferência */
 import {
   esc, fmtNum, fmtInt, fmtMoney, fmtDate, ratingClass,
   avatarJogador, escudoClube, logoLiga, badgeIdade, badgeTendencia, badgePapelModelo,
+  bandeiraPais, fmtAltura,
   svgRadar, svgCurvaProjecao, svgShotmapSofascore, legendaShotmap, montarEditorNome
 } from './ui.js';
+import { disposeAllCharts, renderCoreLineCharts, renderFullAnalyticsCharts } from './jogador-charts.js';
 
 const root = document.getElementById('conteudo');
 const idJogador = Number(location.pathname.split('/').filter(Boolean).pop());
-let temporadaAtiva = new URLSearchParams(location.search).get('temporada') || '';
+const urlParams = new URLSearchParams(location.search);
+let temporadaAtiva = urlParams.get('temporada') || '';
+let clubeAtivo = urlParams.get('clube_id') || '';
 let opcoesTransf = null;
 let simulacaoAtual = null;
+let ultimoPayload = null;
+let paginaPartidas = 1;
+const PARTIDAS_POR_PAGINA = 20;
+let filtroShotmap = 'todas'; // 'todas' | 'gol' | 'certas' | 'erradas' | 'trave'
 
 function metricTile(label, val, sub = '', cor = '') {
   return `<div class="sm-metric-tile"><span>${esc(label)}</span><strong${cor ? ` style="color:${cor}"` : ''}>${val}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}</div>`;
@@ -283,203 +291,586 @@ async function inicializarSimulador(a) {
   }
 }
 
+function renderSummaryCards(res, s) {
+  const ehGk = Boolean(res.eh_goleiro);
+  const golsMarcados = Number(res.gols || 0);
+  const golsSofridos = Number(res.gols_sofridos || 0);
+  const cards = [];
+
+  cards.push(`
+    <div class="sm-summary-card" style="--card-accent:rgba(117,190,245,.22)">
+      <span class="sm-sum-label">Total de Jogos</span>
+      <strong class="sm-sum-val" style="color:var(--df-chart-2)">${fmtInt(res.jogos)}</strong>
+      <span class="sm-sum-sub">${fmtInt(res.jogos_titular)} titular · ${fmtInt(res.minutos)}' min${res.jogos_capitao > 0 ? ` · ${fmtInt(res.jogos_capitao)}× capitão` : ''}</span>
+    </div>`);
+
+  if (ehGk) {
+    if (golsMarcados > 0) {
+      cards.push(`
+        <div class="sm-summary-card" style="--card-accent:rgba(74,215,160,.22)">
+          <span class="sm-sum-label">Gols Marcados</span>
+          <strong class="sm-sum-val" style="color:var(--df-win)">${fmtInt(golsMarcados)}</strong>
+          <span class="sm-sum-sub">Goleiro artilheiro${s.gols_penalti > 0 ? ` · ${fmtInt(s.gols_penalti)} de pênalti` : ''}</span>
+        </div>`);
+    }
+    cards.push(`
+      <div class="sm-summary-card" style="--card-accent:rgba(255,115,133,.22)">
+        <span class="sm-sum-label">Gols Sofridos</span>
+        <strong class="sm-sum-val" style="color:var(--df-loss)">${fmtInt(golsSofridos)}</strong>
+        <span class="sm-sum-sub">${fmtInt(s.defesas_goleiro || 0)} defesas · Gols evitados: ${fmtSigned(s.gols_evitados, 2)}</span>
+      </div>`);
+  } else {
+    cards.push(`
+      <div class="sm-summary-card" style="--card-accent:rgba(242,191,99,.22)">
+        <span class="sm-sum-label">Gols</span>
+        <strong class="sm-sum-val" style="color:var(--df-draw)">${fmtInt(golsMarcados)}</strong>
+        <span class="sm-sum-sub">xG ${fmtNum(s.xg, 2)}${s.gols_penalti > 0 ? ` · ${fmtInt(s.gols_penalti)} de pênalti` : ''} · ${fmtInt(s.total_finalizacoes || 0)} chutes</span>
+      </div>`);
+  }
+
+  cards.push(`
+    <div class="sm-summary-card" style="--card-accent:rgba(187,160,255,.22)">
+      <span class="sm-sum-label">Assistências</span>
+      <strong class="sm-sum-val" style="color:var(--df-chart-4, #bba0ff)">${fmtInt(res.assistencias)}</strong>
+      <span class="sm-sum-sub">xA ${fmtNum(s.xa, 2)} · ${fmtInt(s.passes_decisivos || 0)} passes decisivos</span>
+    </div>`);
+
+  cards.push(`
+    <div class="sm-summary-card" style="--card-accent:rgba(255,118,46,.22)">
+      <span class="sm-sum-label">Rating Médio</span>
+      <strong class="sm-sum-val ${ratingClass(res.rating_medio)}" style="background:none;padding:0;">${res.rating_medio != null ? fmtNum(res.rating_medio, 2) : '—'}</strong>
+      <span class="sm-sum-sub">${s.rating_max != null ? `Máx ${fmtNum(s.rating_max, 2)} · Mín ${fmtNum(s.rating_min, 2)}` : 'Avaliação SofaScore'}</span>
+    </div>`);
+
+  return `<section class="sm-player-summary-grid">${cards.join('')}</section>`;
+}
+
 function render(data) {
+  ultimoPayload = data;
+  disposeAllCharts();
+
   const a = data.perfil;
+  const res = data.resumo_filtrado || {};
+  const s = data.estatisticas_completas || {};
+  const ehGk = Boolean(res.eh_goleiro);
+  const temGoleiroStats = ehGk;
+  const temGolMarcado = (data.graficos_linha?.por_temporada || []).some(t => Number(t.gols || 0) > 0);
+  const temModelo = Boolean(a.tem_modelo_talento);
+
   document.title = `${a.nome_jogador} | ScoutMatch`;
   const corTier = a.tier?.cor || '#4ad7a0';
-  const radarAxes = a.radar.map(r => r.label);
-  const radarVals = a.radar.map(r => r.valor);
+  const radarAxes = (a.radar || []).map(r => r.label);
+  const radarVals = (a.radar || []).map(r => r.valor);
   const p90 = a.p90 || {};
   const av = a.avancadas || {};
   const pr = data.projecao_resumo || {};
   const fins = data.finalizacoes || [];
   const golsShot = fins.filter(f => f.desfecho === 'Gol').length;
-  const xgShot = fins.reduce((s, f) => s + Number(f.xg || 0), 0);
+  const xgShot = fins.reduce((acc, f) => acc + Number(f.xg || 0), 0);
 
   const xgDiff = av.xg_diff;
   const xgEfic = av.xg_eficiencia;
   const xgotDiff = av.xgot_diff;
   const xaDiff = av.xa_diff;
 
+  const clubeAtualId = a.id_clube_atual || a.id_clube;
+  const clubeAtualNome = a.clube_atual || a.clube || '—';
+  const clubeAtualEscudo = a.url_escudo_atual || a.url_escudo || '';
+
+  const opcoesTemp = data.opcoes_temporadas || [];
+  const opcoesClubes = data.opcoes_clubes || [];
+  const filtroLabel = [
+    temporadaAtiva ? `Temporada ${temporadaAtiva}` : 'Todas as temporadas',
+    clubeAtivo ? (opcoesClubes.find(c => String(c.id_clube) === String(clubeAtivo))?.clube || 'Clube filtrado') : 'Todos os clubes',
+  ].join(' · ');
+
+  const tituloGraficoGols = ehGk
+    ? (temGolMarcado ? 'Gols Sofridos & Gols Marcados por Temporada' : 'Total de Gols Sofridos por Temporada')
+    : 'Total de Gols Marcados por Temporada';
+
   root.innerHTML = `
+    <!-- CABEÇALHO DO JOGADOR (Acima dos Cards) -->
     <section class="sm-hero-player">
       <div class="sm-hero-left">
         <div class="sm-photo-badge">
           ${avatarJogador(a.url_foto, a.nome_jogador, 'xl')}
-          <img class="sm-crest-pin" style="width:32px;height:32px;" src="${esc(a.url_escudo || '')}" alt="${esc(a.clube || '')}">
+          ${clubeAtualEscudo ? `<img class="sm-crest-pin" style="width:32px;height:32px;" src="${esc(clubeAtualEscudo)}" alt="${esc(clubeAtualNome)}">` : ''}
         </div>
         <div class="sm-hero-title">
           <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-bottom:5px;">
-            <span class="sm-tier-pill" style="color:${corTier}">${esc(a.tier?.label || '')}</span>
-            <span class="df-count">${esc(a.arquetipo)}</span>
+            ${temModelo ? `<span class="sm-tier-pill" style="color:${corTier}">${esc(a.tier?.label || '')}</span>` : ''}
+            <span class="df-count">${esc(a.arquetipo || a.posicao || 'Atleta')}</span>
             ${badgeIdade(a.idade)}
-            ${badgePapelModelo(a.papel_modelo)}
+            ${a.papel_modelo ? badgePapelModelo(a.papel_modelo) : ''}
           </div>
+
           <div id="sm-nome-jogador-slot"></div>
-          <div class="sm-hero-sub">
-            <a class="sm-cell-club" href="/clube/${a.id_clube}">${escudoClube(a.url_escudo, a.clube, 'sm')} ${esc(a.clube || '—')}</a>
-            <span>·</span>
-            <a class="sm-cell-club" href="/liga/${a.id_campeonato}">${logoLiga(a.url_liga, a.campeonato, 'xs')} ${esc(a.campeonato || '')} (${a.divisao}ª Div. · Força ${fmtNum(a.forca_liga, 0)})</a>
-            <span>·</span>
-            <span>${esc(a.posicao)}</span>
-            ${a.nacionalidade ? `<span>· ${esc(a.nacionalidade)}</span>` : ''}
-            ${a.altura_cm ? `<span>· ${a.altura_cm} cm</span>` : ''}
+
+          <!-- Chips principais solicitados: Idade, Altura, Clube Atual e Passagem por Seleção com Bandeira -->
+          <div class="sm-player-meta-bar">
+            <span class="sm-meta-chip">
+              <span>Idade:</span>
+              <strong>${a.idade != null ? `${Math.floor(a.idade)} anos` : '—'}</strong>
+            </span>
+            <span class="sm-meta-chip">
+              <span>Altura:</span>
+              <strong>${fmtAltura(a.altura_cm)}</strong>
+            </span>
+            <span class="sm-meta-chip">
+              <span>Clube atual:</span>
+              ${clubeAtualId
+                ? `<a class="sm-cell-club" href="/clube/${clubeAtualId}">${escudoClube(clubeAtualEscudo, clubeAtualNome, 'xs')} <strong>${esc(clubeAtualNome)}</strong></a>`
+                : `<strong>${esc(clubeAtualNome)}</strong>`}
+            </span>
+            ${a.nacionalidade ? `
+              <span class="sm-meta-chip">
+                ${bandeiraPais(a.nacionalidade, 'xs')}
+                <strong>${esc(a.nacionalidade)}</strong>
+              </span>` : ''}
+            ${a.jogos_selecao > 0 ? `
+              <span class="sm-selecao-pill" title="${esc(a.nome_selecao || a.nacionalidade || 'Seleção')} · ${a.gols_selecao || 0} gols · ${a.assistencias_selecao || 0} assist. · Rating ${a.rating_selecao != null ? fmtNum(a.rating_selecao, 2) : '—'}">
+                ${bandeiraPais(a.nacionalidade || a.nome_selecao, 'md')}
+                <span><strong>${fmtInt(a.jogos_selecao)}</strong> ${a.jogos_selecao === 1 ? 'jogo' : 'jogos'} pela seleção</span>
+              </span>` : ''}
+          </div>
+
+          <div class="sm-hero-sub" style="margin-top:8px;">
+            <span>${esc(a.posicao || '—')}</span>
+            ${a.campeonato ? `<span>·</span><a class="sm-cell-club" href="/liga/${a.id_campeonato}">${logoLiga(a.url_liga, a.campeonato, 'xs')} ${esc(a.campeonato)} (${a.divisao || 1}ª Div.${a.forca_liga ? ` · Força ${fmtNum(a.forca_liga, 0)}` : ''})</a>` : ''}
             ${a.data_nascimento ? `<span>· Nasc. ${fmtDate(a.data_nascimento)}</span>` : ''}
             ${a.valor_mercado ? `<span>· Mercado: <strong>${fmtMoney(a.valor_mercado, a.moeda_mercado)}</strong></span>` : ''}
           </div>
+
           <div style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-            ${badgeTendencia(a.tendencia, a.delta_rating)}
-            <a class="df-secondary-btn" style="min-height:34px;padding:6px 12px;font-size:12px;" href="/comparar?a=${a.id_jogador}">Comparar com outro atleta</a>
-            <a class="df-pill" href="#sm-transfer-mount">Simular Transferência ↓</a>
+            ${a.tendencia ? badgeTendencia(a.tendencia, a.delta_rating) : ''}
+            ${temModelo ? `<a class="df-secondary-btn" style="min-height:34px;padding:6px 12px;font-size:12px;" href="/comparar?a=${a.id_jogador}">Comparar com outro atleta</a>` : ''}
+            ${temModelo ? `<a class="df-pill" href="#sm-transfer-mount">Simular Transferência ↓</a>` : ''}
+            <a class="df-pill" href="#sm-analytics-completo">Estatísticas Completas ↓</a>
           </div>
         </div>
       </div>
 
-      <div class="sm-hero-gauges">
-        <div class="sm-gauge-box">
-          <span>Score Atual</span>
-          <strong>${fmtNum(a.score_atual, 1)}</strong>
-          <small>Confiança ${fmtInt(a.confianca_amostra)}%</small>
-        </div>
-        <div class="sm-gauge-box" style="border-color:${corTier}">
-          <span>${pr.eh_veterano ? 'Projeção +3 Anos' : 'Teto Projetado'}</span>
-          <strong style="color:${corTier}">${fmtNum(pr.eh_veterano ? (pr.score_3anos_esperado ?? a.potencial) : (pr.score_pico_esperado ?? a.potencial), 1)}</strong>
-          <small>${pr.eh_veterano ? `Banda ${fmtNum(pr.score_3anos_conservador, 1)}–${fmtNum(pr.score_3anos_teto, 1)}` : `Pico aos ${pr.idade_pico_esperado ?? (a.posicao === 'Goleiro' ? 27 : 26)}a`}</small>
-        </div>
-        <div class="sm-gauge-box">
-          <span>Rating Médio</span>
-          <strong class="${ratingClass(a.rating)}" style="background:none;padding:0;font-size:30px;">${fmtNum(a.rating, 2)}</strong>
-          <small>${a.jogos} jogos · ${fmtInt(a.minutos)}'</small>
-        </div>
+      ${temModelo ? `
+        <div class="sm-hero-gauges">
+          <div class="sm-gauge-box">
+            <span>Score Atual</span>
+            <strong>${fmtNum(a.score_atual, 1)}</strong>
+            <small>Confiança ${fmtInt(a.confianca_amostra)}%</small>
+          </div>
+          <div class="sm-gauge-box" style="border-color:${corTier}">
+            <span>${pr.eh_veterano ? 'Projeção +3 Anos' : 'Teto Projetado'}</span>
+            <strong style="color:${corTier}">${fmtNum(pr.eh_veterano ? (pr.score_3anos_esperado ?? a.potencial) : (pr.score_pico_esperado ?? a.potencial), 1)}</strong>
+            <small>${pr.eh_veterano ? `Banda ${fmtNum(pr.score_3anos_conservador, 1)}–${fmtNum(pr.score_3anos_teto, 1)}` : `Pico aos ${pr.idade_pico_esperado ?? (a.posicao === 'Goleiro' ? 27 : 26)}a`}</small>
+          </div>
+        </div>` : ''}
+    </section>
+
+    <!-- FILTROS DO PERFIL: TEMPORADA E CLUBE (Por padrão traz todas as informações) -->
+    <section class="sm-filter-bar" style="align-items:end;">
+      <div class="sm-field" style="min-width:190px;">
+        <label for="p-filtro-temp">Filtrar por Temporada</label>
+        <select id="p-filtro-temp">
+          <option value="">Todas as temporadas</option>
+          ${opcoesTemp.map(t => `<option value="${esc(t)}" ${temporadaAtiva === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="sm-field sm-field-grow" style="min-width:220px;">
+        <label for="p-filtro-clube">Filtrar por Clube / Seleção</label>
+        <select id="p-filtro-clube">
+          <option value="">Todos os clubes (${opcoesClubes.length})</option>
+          ${opcoesClubes.map(c => `<option value="${c.id_clube}" ${String(clubeAtivo) === String(c.id_clube) ? 'selected' : ''}>${esc(c.clube)}${c.eh_selecao ? ' [Seleção]' : ''} (${c.jogos} ${c.jogos === 1 ? 'jogo' : 'jogos'})</option>`).join('')}
+        </select>
+      </div>
+      ${(temporadaAtiva || clubeAtivo) ? `
+        <div>
+          <button type="button" class="df-secondary-btn" id="p-limpar-filtros" style="min-height:40px;padding:0 14px;font-size:12px;">Ver tudo (limpar filtros)</button>
+        </div>` : ''}
+      <div class="df-muted" style="font-size:12px;margin-left:auto;align-self:center;">
+        Recorte ativo: <strong style="color:var(--df-text)">${esc(filtroLabel)}</strong>
       </div>
     </section>
 
+    <!-- CARDS DE RESUMO (Jogos, Gols / Gols Sofridos para Goleiro, Assistências e Rating Médio) -->
+    ${renderSummaryCards(res, s)}
+
+    <!-- LINHA 1 DOS GRÁFICOS DE LINHAS: Rating Médio por Temporada + Total de Jogos por Clube -->
     <div class="sm-grid-2">
       <section class="sm-card">
         <div class="sm-card-head">
           <div>
-            <h2>Projeção de Carreira (Pares Históricos ±1 ano)</h2>
-            <small>${esc(pr.metodo || 'Evolução empírica do score (0–100) com base em atletas parelhos na mesma idade')}</small>
-          </div>
-          ${pr.janela_comparacao ? `<span class="df-count">Janela: ${esc(pr.janela_comparacao)}</span>` : ''}
-        </div>
-        ${svgCurvaProjecao(a.curva_projecao, corTier)}
-        <div style="display:flex;gap:16px;flex-wrap:wrap;justify-content:center;font-size:11px;color:var(--df-muted);margin-top:6px;">
-          <span><strong style="color:#ff762e">●</strong> Momento atual (${pr.idade_referencia ?? a.idade ?? '—'}a)</span>
-          <span><strong style="color:${corTier}">━</strong> Curva esperada (P46 conservador)</span>
-          <span><strong style="color:${corTier};opacity:.45">■</strong> Banda P28 conservador ↔ P78 teto</span>
-        </div>
-        <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--df-border-soft);display:grid;gap:10px;">
-          <div>
-            <strong style="font-size:12px;color:var(--df-secondary);">Pontos Fortes (Percentis da Posição)</strong>
-            <div class="sm-tags-row">
-              ${a.pontos_fortes?.length ? a.pontos_fortes.map(p => `<span class="sm-tag-good">✓ ${esc(p)}</span>`).join('') : '<span class="df-muted">Perfil equilibrado sem extremos acima de 64</span>'}
-            </div>
-          </div>
-          <div>
-            <strong style="font-size:12px;color:var(--df-secondary);">Áreas de Desenvolvimento</strong>
-            <div class="sm-tags-row">
-              ${a.pontos_evoluir?.length ? a.pontos_evoluir.map(p => `<span class="sm-tag-warn">▲ ${esc(p)}</span>`).join('') : '<span class="sm-tag-good">Sem fragilidades críticas abaixo de 45</span>'}
-            </div>
+            <h2>Rating Médio por Temporada</h2>
+            <small>Evolução da avaliação média em cada temporada (${esc(filtroLabel)})</small>
           </div>
         </div>
+        <div id="ch-rating-temp" class="sm-echart"></div>
       </section>
 
       <section class="sm-card">
         <div class="sm-card-head">
           <div>
-            <h2>Radar de Percentis (${esc(a.posicao)})</h2>
-            <small>Calibrado na base de treino (900+ min profissionais · 50 média · 80+ elite)</small>
+            <h2>Total de Jogos por Clube</h2>
+            <small>Volume de partidas disputadas em cada equipe na carreira</small>
           </div>
         </div>
-        ${svgRadar(radarAxes, [{ name: a.nome_jogador, values: radarVals, color: '#ff762e' }], 320)}
+        <div id="ch-jogos-clube" class="sm-echart"></div>
       </section>
     </div>
 
-    <section class="sm-transfer-box" id="sm-transfer-mount">
-      <div class="df-muted">Carregando simulador de transferência…</div>
-    </section>
-
-    <section class="sm-card" style="margin-bottom:16px;">
-      <div class="sm-card-head">
-        <div>
-          <div class="df-overline">INDICADORES DE ELITE · BRIGHTON / LIVERPOOL / BENFICA STANDARD</div>
-          <h2 style="margin-top:4px;">Métricas Avançadas & Eficiência de xG</h2>
-          <small>Titular em ${a.jogos_titular}/${a.jogos} partidas (${fmtNum(a.pct_titular, 0)}%) · ${a.papel_modelo?.label || ''}</small>
-        </div>
-      </div>
-      <div class="sm-metric-grid" style="margin-bottom:14px;">
-        ${metricTile('Eficiência xG (G - xG)', fmtSigned(xgDiff, 2), xgEfic != null ? `Índice ${fmtNum(xgEfic, 2)}x (${fmtSigned(av.xg_eficiencia_pct, 0)}%)` : 'Amostra < 0,8 xG', corSigned(xgDiff))}
-        ${metricTile('Qualidade Chute (xGOT - xG)', fmtSigned(xgotDiff, 2), 'Valor agregado na finalização', corSigned(xgotDiff))}
-        ${metricTile('npG / 90 (sem Pên.)', fmtNum(p90.npg, 2), `${a.npg} npG · ${fmtNum(p90.npxg, 2)} npxG/90`)}
-        ${metricTile('npxG + xA / 90', fmtNum(p90.npxg_xa, 2), 'Produção esperada sem pênaltis')}
-        ${metricTile('Eficiência xA (A - xA)', fmtSigned(xaDiff, 2), `${a.assistencias} assist. vs ${fmtNum(a.xa, 2)} xA`, corSigned(xaDiff))}
-        ${metricTile('xG por Finalização', av.xg_por_chute != null ? fmtNum(av.xg_por_chute, 3) : '—', av.taxa_conversao_pct != null ? `Conversão ${fmtNum(av.taxa_conversao_pct, 1)}%` : '')}
-        ${metricTile('Ações Progressivas / 90', fmtNum(p90.acoes_progressivas, 2), 'Conduções + passes terço final/prof.')}
-        ${metricTile('Retenção de Posse', av.retencao_posse_pct != null ? `${fmtNum(av.retencao_posse_pct, 1)}%` : '—', 'Segurança com a bola')}
-        ${metricTile('Intensidade Defensiva / 90', fmtNum(p90.acoes_defensivas, 2), 'Desarmes + Interc. + Recup.')}
-        ${p90.hsr_km != null ? metricTile('Alta Velocidade HSR / 90', `${fmtNum(p90.hsr_km, 2)} km`, p90.sprint_km != null ? `Sprint: ${fmtNum(p90.sprint_km, 2)} km/90` : '') : ''}
-      </div>
-
-      <div class="sm-metric-grid">
-        ${metricTile('Gols / 90', fmtNum(p90.gols, 2), `${a.gols} gols totais`)}
-        ${metricTile('xG / 90', fmtNum(p90.xg, 2), `${fmtNum(a.xg, 2)} xG total`)}
-        ${metricTile('Assistências / 90', fmtNum(p90.assistencias, 2), `${a.assistencias} assist. totais`)}
-        ${metricTile('xA / 90', fmtNum(p90.xa, 2), `${fmtNum(a.xa, 2)} xA total`)}
-        ${metricTile('Passes Decisivos / 90', fmtNum(p90.passes_decisivos, 2), `${a.passes_decisivos} totais`)}
-        ${metricTile('Passes Certos / 90', fmtNum(p90.passes_certos, 1), `${fmtNum(p90.acerto_passe_pct, 1)}% acerto`)}
-        ${metricTile('Dribles Certos / 90', fmtNum(p90.dribles_certos, 2), av.eficiencia_drible_pct != null ? `${fmtNum(av.eficiencia_drible_pct, 1)}% sucesso` : `${a.dribles_certos} totais`)}
-        ${metricTile('Conduções Prog. / 90', fmtNum(p90.conducoes_progressivas, 2), `${fmtNum(p90.progressao_m, 0)} m/90`)}
-        ${metricTile('Desarmes / 90', fmtNum(p90.desarmes, 2), av.eficiencia_desarme_pct != null ? `${fmtNum(av.eficiencia_desarme_pct, 1)}% ganhos` : `${a.desarmes} totais`)}
-        ${metricTile('Interceptações / 90', fmtNum(p90.interceptacoes, 2), `${a.interceptacoes} totais`)}
-        ${metricTile('Recuperações / 90', fmtNum(p90.recuperacoes_bola, 2), `${a.recuperacoes_bola} totais`)}
-        ${metricTile('Duelos Ganhos / 90', fmtNum(p90.duelos_ganhos, 2), `${fmtNum(p90.pct_duelos, 1)}% efic.`)}
-        ${p90.distancia_km != null ? metricTile('Distância / 90', `${fmtNum(p90.distancia_km, 2)} km`, p90.sprints != null ? `${fmtNum(p90.sprints, 1)} sprints/90` : '') : ''}
-        ${p90.vel_max_kmh != null ? metricTile('Velocidade Máx.', `${fmtNum(p90.vel_max_kmh, 1)} km/h`, 'Pico registrado') : ''}
-        ${a.posicao === 'Goleiro' ? metricTile('Defesas / 90', fmtNum(p90.defesas, 2), av.save_pct != null ? `${fmtNum(av.save_pct, 1)}% defesas` : `${a.defesas_goleiro} totais`) : ''}
-        ${a.posicao === 'Goleiro' ? metricTile('Gols Evitados', fmtSigned(a.gols_evitados, 2), `${fmtSigned(p90.gols_evitados, 2)} / 90`, corSigned(a.gols_evitados)) : ''}
-      </div>
-    </section>
-
+    <!-- LINHA 2 DOS GRÁFICOS DE LINHAS: Total de Jogos por Temporada + Total de Gols (ou Gols Sofridos / 2 linhas p/ Goleiro) -->
     <div class="sm-grid-2">
       <section class="sm-card">
         <div class="sm-card-head">
           <div>
-            <h2>Mapa de Finalizações</h2>
-            <small>${fins.length} chutes registrados · ${golsShot} gols · ${fmtNum(xgShot, 2)} xG acumulado</small>
+            <h2>Total de Jogos por Temporada</h2>
+            <small>Continuidade e regularidade de partidas temporada a temporada</small>
           </div>
         </div>
-        ${fins.length ? `${svgShotmapSofascore(fins)}${legendaShotmap()}` : '<div class="df-empty"><p>Sem finalizações registradas no mapa para este filtro.</p></div>'}
+        <div id="ch-jogos-temp" class="sm-echart"></div>
+      </section>
+
+      <section class="sm-card">
+        <div class="sm-card-head">
+          <div>
+            <h2>${esc(tituloGraficoGols)}</h2>
+            <small>${ehGk ? (temGolMarcado ? 'Goleiro com gol marcado — comparação em duas linhas (Gols Sofridos × Marcados)' : 'Evolução de gols sofridos por temporada') : 'Evolução de gols marcados por temporada (passe o mouse para ver xG)'}</small>
+          </div>
+        </div>
+        <div id="ch-gols-temp" class="sm-echart"></div>
+      </section>
+    </div>
+
+    <!-- PAINEL INTERATIVO COMPLETO COM TODAS AS ESTATÍSTICAS DO BANCO DE DADOS -->
+    <section id="sm-analytics-completo" style="margin-bottom:18px;">
+      <div class="df-intro" style="margin-bottom:14px;">
+        <div>
+          <div class="df-eyebrow"><span class="df-live-indicator"></span> ANÁLISE ESTATÍSTICA COMPLETA · TODAS AS MÉTRICAS DO BANCO</div>
+          <h2 style="margin:4px 0 4px;font-size:22px;">Raio-X Interativo de Desempenho</h2>
+          <p style="margin:0;">Visualizações animadas e interativas usando todas as colunas coletadas em partidas, finalizações, passes, dribles, conduções, defesa, duelos, físico e goleiro.</p>
+        </div>
+      </div>
+
+      <!-- Timeline Jogo a Jogo com Zoom + Explorador Multi-Métrica por Temporada -->
+      <div class="sm-grid-2">
+        <section class="sm-card">
+          <div class="sm-card-head">
+            <div>
+              <h2>Timeline Jogo a Jogo (Rating × Minutos)</h2>
+              <small>Use o controle inferior ou o scroll do mouse para dar zoom em sequências de jogos</small>
+            </div>
+          </div>
+          <div id="ch-timeline-jogos" class="sm-echart-lg"></div>
+        </section>
+
+        <section class="sm-card">
+          <div class="sm-card-head">
+            <div>
+              <h2>Evolução Multi-Métrica por Temporada</h2>
+              <small>Alterne entre dimensões para explorar a curva histórica completa</small>
+            </div>
+          </div>
+          <div class="sm-chart-tabs">
+            ${[
+              ['ofensivo', 'Ofensivo & xG'],
+              ['construcao', 'Passes & Criação'],
+              ['progressao', 'Dribles & Prog.'],
+              ['defesa', 'Defesa'],
+              ['fisico', 'Físico'],
+              ...(ehGk ? [['goleiro', 'Goleiro']] : []),
+            ].map(([k, lbl]) => {
+              const isAct = (ehGk && k === 'goleiro') || (!ehGk && k === 'ofensivo');
+              return `<button type="button" class="df-pill ${isAct ? 'active' : ''}" data-multi-tab="${k}">${lbl}</button>`;
+            }).join('')}
+          </div>
+          <div id="ch-multi-temp" class="sm-echart"></div>
+        </section>
+      </div>
+
+      <!-- Ofensivo & Finalizações Breakdown -->
+      <div class="sm-grid-2">
+        <section class="sm-card">
+          <div class="sm-card-head">
+            <div>
+              <h2>Produção Ofensiva, xG, xGOT & Pênaltis</h2>
+              <small>Comparativo entre produção real, expectativa de gols/assistências e grandes chances</small>
+            </div>
+          </div>
+          <div id="ch-ofensivo" class="sm-echart"></div>
+          <div class="sm-kpi-strip">
+            <span class="sm-kpi-chip">Finalizações: <strong>${fmtInt(s.total_finalizacoes || 0)}</strong></span>
+            <span class="sm-kpi-chip">No Gol: <strong>${fmtInt(s.finalizacoes_no_gol || 0)}</strong></span>
+            <span class="sm-kpi-chip">Na Trave: <strong>${fmtInt(s.bolas_na_trave || 0)}</strong></span>
+            <span class="sm-kpi-chip">Pên. Disputa: <strong>${fmtInt(s.penaltis_disputa_convertidos || 0)} conv. / ${fmtInt(s.penaltis_disputa_perdidos || 0)} perd.</strong></span>
+            <span class="sm-kpi-chip">Valor Finalização: <strong>${fmtSigned(s.valor_finalizacao, 2)}</strong></span>
+          </div>
+        </section>
+
+        <section class="sm-card">
+          <div class="sm-card-head">
+            <div>
+              <h2>Anatomia das Finalizações</h2>
+              <small>Alterne para ver desfecho, parte do corpo, situação da jogada e região do gol</small>
+            </div>
+          </div>
+          <div class="sm-chart-tabs">
+            ${[['desfecho', 'Desfecho'], ['corpo', 'Parte do Corpo'], ['situacao', 'Situação'], ['regiao', 'Região no Gol']].map(([k, l], idx) =>
+              `<button type="button" class="df-pill ${idx === 0 ? 'active' : ''}" data-fin-tab="${k}">${l}</button>`
+            ).join('')}
+          </div>
+          <div id="ch-fin-breakdown" class="sm-echart"></div>
+        </section>
+      </div>
+
+      <!-- Passes & Construção + Dribles & Condução -->
+      <div class="sm-grid-2">
+        <section class="sm-card">
+          <div class="sm-card-head">
+            <div>
+              <h2>Precisão de Passes por Zona & Tipo</h2>
+              <small>Taxa de acerto (%) em todas as 7 categorias de passe do banco de dados</small>
+            </div>
+          </div>
+          <div id="ch-passes" class="sm-echart"></div>
+          <div class="sm-kpi-strip">
+            <span class="sm-kpi-chip">Passes Certos: <strong>${fmtInt(s.passes_certos || 0)} / ${fmtInt(s.total_passes || 0)}</strong></span>
+            <span class="sm-kpi-chip">Passes Decisivos: <strong>${fmtInt(s.passes_decisivos || 0)}</strong></span>
+            <span class="sm-kpi-chip">Profundidade Certos: <strong>${fmtInt(s.passes_profundidade_certos || 0)}</strong></span>
+            <span class="sm-kpi-chip">Valor Passe: <strong>${fmtSigned(s.valor_passe, 2)}</strong></span>
+          </div>
+        </section>
+
+        <section class="sm-card">
+          <div class="sm-card-head">
+            <div>
+              <h2>Dribles, Condução & Progressão com Bola</h2>
+              <small>Volume de dribles, conduções progressivas e metros ganhos em progressão</small>
+            </div>
+          </div>
+          <div id="ch-progressao" class="sm-echart"></div>
+          <div class="sm-kpi-strip">
+            <span class="sm-kpi-chip">Maior Progressão: <strong>${s.maior_progressao_conducao_m != null ? `${fmtNum(s.maior_progressao_conducao_m, 1)} m` : '—'}</strong></span>
+            <span class="sm-kpi-chip">Dist. Conduções: <strong>${fmtNum(s.distancia_conducoes_m || 0, 0)} m</strong></span>
+            <span class="sm-kpi-chip">Progressão Total: <strong>${fmtNum(s.progressao_total_m || 0, 0)} m</strong></span>
+            <span class="sm-kpi-chip">Valor Drible: <strong>${fmtSigned(s.valor_drible, 2)}</strong></span>
+          </div>
+        </section>
+      </div>
+
+      <!-- Defesa & Duelos + Disciplina/Controle -->
+      <div class="sm-grid-2">
+        <section class="sm-card">
+          <div class="sm-card-head">
+            <div>
+              <h2>Ações Defensivas & Proteção</h2>
+              <small>Desarmes, interceptações, recuperações, cortes, bloqueios e lances críticos</small>
+            </div>
+          </div>
+          <div id="ch-defesa" class="sm-echart"></div>
+          <div class="sm-kpi-strip">
+            <span class="sm-kpi-chip">Erros p/ Chute: <strong>${fmtInt(s.erros_finalizacao || 0)}</strong></span>
+            <span class="sm-kpi-chip">Erros p/ Gol: <strong>${fmtInt(s.erros_gol || 0)}</strong></span>
+            <span class="sm-kpi-chip">Gols Contra: <strong>${fmtInt(s.gols_contra || 0)}</strong></span>
+            <span class="sm-kpi-chip">Valor Defensivo: <strong>${fmtSigned(s.valor_defensivo, 2)}</strong></span>
+          </div>
+        </section>
+
+        <section class="sm-card">
+          <div class="sm-card-head">
+            <div>
+              <h2>Duelos, Faltas & Controle de Bola</h2>
+              <small>Duelos terrestres/aéreos ganhos × perdidos, faltas, pênaltis e segurança com a bola</small>
+            </div>
+          </div>
+          <div id="ch-duelos-disc" class="sm-echart"></div>
+          <div class="sm-kpi-strip">
+            <span class="sm-kpi-chip">Ações com Bola: <strong>${fmtInt(s.acoes_com_bola || 0)}</strong></span>
+            <span class="sm-kpi-chip">Perdas de Posse: <strong>${fmtInt(s.perdas_posse || 0)}</strong></span>
+            <span class="sm-kpi-chip">Desarmado: <strong>${fmtInt(s.desarmado || 0)}</strong></span>
+            <span class="sm-kpi-chip">Domínios Ruins: <strong>${fmtInt(s.dominios_mal_sucedidos || 0)}</strong></span>
+            <span class="sm-kpi-chip">Impedimentos: <strong>${fmtInt(s.impedimentos || 0)}</strong></span>
+            <span class="sm-kpi-chip">Jogos Capitão: <strong>${fmtInt(s.jogos_capitao || 0)}</strong></span>
+          </div>
+        </section>
+      </div>
+
+      <!-- Físico & Zonas de Velocidade -->
+      <div class="sm-grid-2">
+        <section class="sm-card">
+          <div class="sm-card-head">
+            <div>
+              <h2>Zonas de Velocidade & Distância Percorrida</h2>
+              <small>Distribuição de quilometragem acumulada em caminhada, trote, corrida, alta velocidade e sprint</small>
+            </div>
+          </div>
+          <div id="ch-fisico-zonas" class="sm-echart-sm"></div>
+          <div class="sm-kpi-strip">
+            <span class="sm-kpi-chip">Jogos c/ Tracking: <strong>${fmtInt(s.jogos_com_fisico || 0)}</strong></span>
+            <span class="sm-kpi-chip">Distância Total: <strong>${fmtNum(s.distancia_percorrida_km || 0, 1)} km</strong></span>
+            <span class="sm-kpi-chip">Média / Jogo: <strong>${s.distancia_media_km != null ? `${fmtNum(s.distancia_media_km, 2)} km` : '—'}</strong></span>
+            <span class="sm-kpi-chip">Sprints Totais: <strong>${fmtInt(s.sprints || 0)}</strong></span>
+            <span class="sm-kpi-chip">Corridas Alta Int.: <strong>${fmtInt(s.corridas_alta_intensidade || 0)}</strong></span>
+          </div>
+        </section>
+
+        <section class="sm-card">
+          <div class="sm-card-head">
+            <div>
+              <h2>Velocidade Máxima & Média (km/h)</h2>
+              <small>Velocímetro de pico registrado nas partidas com telemetria física</small>
+            </div>
+          </div>
+          <div id="ch-fisico-vel" class="sm-echart-sm"></div>
+        </section>
+      </div>
+
+      <!-- Painel Dedicado de Goleiro (quando aplicável) -->
+      ${temGoleiroStats ? `
+        <section class="sm-card" style="margin-bottom:16px;">
+          <div class="sm-card-head">
+            <div>
+              <div class="df-overline">MÉTRICAS COMPLETAS DE GOLEIRO</div>
+              <h2 style="margin-top:4px;">Defesas, Saídas, Jogo com os Pés (Líbero) & Pênaltis</h2>
+              <small>Todas as variáveis coletadas especificamente para atuação no gol</small>
+            </div>
+          </div>
+          <div id="ch-goleiro" class="sm-echart"></div>
+          <div class="sm-kpi-strip">
+            <span class="sm-kpi-chip">Gols Evitados: <strong style="color:${corSigned(s.gols_evitados) || 'var(--df-text)'}">${fmtSigned(s.gols_evitados, 2)}</strong></span>
+            <span class="sm-kpi-chip">Pênaltis Disputa Defendidos: <strong>${fmtInt(s.penaltis_disputa_defendidos || 0)}</strong></span>
+            <span class="sm-kpi-chip">Valor Defesas Goleiro: <strong>${fmtSigned(s.valor_defesas_goleiro, 2)}</strong></span>
+            <span class="sm-kpi-chip">Valor Goleiro Total: <strong>${fmtSigned(s.valor_goleiro, 2)}</strong></span>
+          </div>
+        </section>` : ''}
+    </section>
+
+    <!-- MÓDULO DE TALENTOS & PROJEÇÃO (100% PRESERVADO) -->
+    ${temModelo ? `
+      <div class="sm-grid-2">
+        <section class="sm-card">
+          <div class="sm-card-head">
+            <div>
+              <h2>Projeção de Carreira (Pares Históricos ±1 ano)</h2>
+              <small>${esc(pr.metodo || 'Evolução empírica do score (0–100) com base em atletas parelhos na mesma idade')}</small>
+            </div>
+            ${pr.janela_comparacao ? `<span class="df-count">Janela: ${esc(pr.janela_comparacao)}</span>` : ''}
+          </div>
+          ${svgCurvaProjecao(a.curva_projecao, corTier)}
+          <div style="display:flex;gap:16px;flex-wrap:wrap;justify-content:center;font-size:11px;color:var(--df-muted);margin-top:6px;">
+            <span><strong style="color:#ff762e">●</strong> Momento atual (${pr.idade_referencia ?? a.idade ?? '—'}a)</span>
+            <span><strong style="color:${corTier}">━</strong> Curva esperada (P46 conservador)</span>
+            <span><strong style="color:${corTier};opacity:.45">■</strong> Banda P28 conservador ↔ P78 teto</span>
+          </div>
+          <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--df-border-soft);display:grid;gap:10px;">
+            <div>
+              <strong style="font-size:12px;color:var(--df-secondary);">Pontos Fortes (Percentis da Posição)</strong>
+              <div class="sm-tags-row">
+                ${a.pontos_fortes?.length ? a.pontos_fortes.map(p => `<span class="sm-tag-good">✓ ${esc(p)}</span>`).join('') : '<span class="df-muted">Perfil equilibrado sem extremos acima de 64</span>'}
+              </div>
+            </div>
+            <div>
+              <strong style="font-size:12px;color:var(--df-secondary);">Áreas de Desenvolvimento</strong>
+              <div class="sm-tags-row">
+                ${a.pontos_evoluir?.length ? a.pontos_evoluir.map(p => `<span class="sm-tag-warn">▲ ${esc(p)}</span>`).join('') : '<span class="sm-tag-good">Sem fragilidades críticas abaixo de 45</span>'}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="sm-card">
+          <div class="sm-card-head">
+            <div>
+              <h2>Radar de Percentis (${esc(a.posicao)})</h2>
+              <small>Calibrado na base de treino (900+ min profissionais · 50 média · 80+ elite)</small>
+            </div>
+          </div>
+          ${svgRadar(radarAxes, [{ name: a.nome_jogador, values: radarVals, color: '#ff762e' }], 320)}
+        </section>
+      </div>
+
+      <section class="sm-transfer-box" id="sm-transfer-mount">
+        <div class="df-muted">Carregando simulador de transferência…</div>
+      </section>
+
+      <section class="sm-card" style="margin-bottom:16px;">
+        <div class="sm-card-head">
+          <div>
+            <div class="df-overline">INDICADORES DE ELITE · BRIGHTON / LIVERPOOL / BENFICA STANDARD</div>
+            <h2 style="margin-top:4px;">Métricas Avançadas & Eficiência de xG</h2>
+            <small>Titular em ${a.jogos_titular}/${a.jogos} partidas (${fmtNum(a.pct_titular, 0)}%) · ${a.papel_modelo?.label || ''}</small>
+          </div>
+        </div>
+        <div class="sm-metric-grid" style="margin-bottom:14px;">
+          ${metricTile('Eficiência xG (G - xG)', fmtSigned(xgDiff, 2), xgEfic != null ? `Índice ${fmtNum(xgEfic, 2)}x (${fmtSigned(av.xg_eficiencia_pct, 0)}%)` : 'Amostra < 0,8 xG', corSigned(xgDiff))}
+          ${metricTile('Qualidade Chute (xGOT - xG)', fmtSigned(xgotDiff, 2), 'Valor agregado na finalização', corSigned(xgotDiff))}
+          ${metricTile('npG / 90 (sem Pên.)', fmtNum(p90.npg, 2), `${a.npg} npG · ${fmtNum(p90.npxg, 2)} npxG/90`)}
+          ${metricTile('npxG + xA / 90', fmtNum(p90.npxg_xa, 2), 'Produção esperada sem pênaltis')}
+          ${metricTile('Eficiência xA (A - xA)', fmtSigned(xaDiff, 2), `${a.assistencias} assist. vs ${fmtNum(a.xa, 2)} xA`, corSigned(xaDiff))}
+          ${metricTile('xG por Finalização', av.xg_por_chute != null ? fmtNum(av.xg_por_chute, 3) : '—', av.taxa_conversao_pct != null ? `Conversão ${fmtNum(av.taxa_conversao_pct, 1)}%` : '')}
+          ${metricTile('Ações Progressivas / 90', fmtNum(p90.acoes_progressivas, 2), 'Conduções + passes terço final/prof.')}
+          ${metricTile('Retenção de Posse', av.retencao_posse_pct != null ? `${fmtNum(av.retencao_posse_pct, 1)}%` : '—', 'Segurança com a bola')}
+          ${metricTile('Intensidade Defensiva / 90', fmtNum(p90.acoes_defensivas, 2), 'Desarmes + Interc. + Recup.')}
+          ${p90.hsr_km != null ? metricTile('Alta Velocidade HSR / 90', `${fmtNum(p90.hsr_km, 2)} km`, p90.sprint_km != null ? `Sprint: ${fmtNum(p90.sprint_km, 2)} km/90` : '') : ''}
+        </div>
+
+        <div class="sm-metric-grid">
+          ${metricTile('Gols / 90', fmtNum(p90.gols, 2), `${a.gols} gols totais`)}
+          ${metricTile('xG / 90', fmtNum(p90.xg, 2), `${fmtNum(a.xg, 2)} xG total`)}
+          ${metricTile('Assistências / 90', fmtNum(p90.assistencias, 2), `${a.assistencias} assist. totais`)}
+          ${metricTile('xA / 90', fmtNum(p90.xa, 2), `${fmtNum(a.xa, 2)} xA total`)}
+          ${metricTile('Passes Decisivos / 90', fmtNum(p90.passes_decisivos, 2), `${a.passes_decisivos} totais`)}
+          ${metricTile('Passes Certos / 90', fmtNum(p90.passes_certos, 1), `${fmtNum(p90.acerto_passe_pct, 1)}% acerto`)}
+          ${metricTile('Dribles Certos / 90', fmtNum(p90.dribles_certos, 2), av.eficiencia_drible_pct != null ? `${fmtNum(av.eficiencia_drible_pct, 1)}% sucesso` : `${a.dribles_certos} totais`)}
+          ${metricTile('Conduções Prog. / 90', fmtNum(p90.conducoes_progressivas, 2), `${fmtNum(p90.progressao_m, 0)} m/90`)}
+          ${metricTile('Desarmes / 90', fmtNum(p90.desarmes, 2), av.eficiencia_desarme_pct != null ? `${fmtNum(av.eficiencia_desarme_pct, 1)}% ganhos` : `${a.desarmes} totais`)}
+          ${metricTile('Interceptações / 90', fmtNum(p90.interceptacoes, 2), `${a.interceptacoes} totais`)}
+          ${metricTile('Recuperações / 90', fmtNum(p90.recuperacoes_bola, 2), `${a.recuperacoes_bola} totais`)}
+          ${metricTile('Duelos Ganhos / 90', fmtNum(p90.duelos_ganhos, 2), `${fmtNum(p90.pct_duelos, 1)}% efic.`)}
+          ${p90.distancia_km != null ? metricTile('Distância / 90', `${fmtNum(p90.distancia_km, 2)} km`, p90.sprints != null ? `${fmtNum(p90.sprints, 1)} sprints/90` : '') : ''}
+          ${p90.vel_max_kmh != null ? metricTile('Velocidade Máx.', `${fmtNum(p90.vel_max_kmh, 1)} km/h`, 'Pico registrado') : ''}
+          ${a.posicao === 'Goleiro' ? metricTile('Defesas / 90', fmtNum(p90.defesas, 2), av.save_pct != null ? `${fmtNum(av.save_pct, 1)}% defesas` : `${a.defesas_goleiro} totais`) : ''}
+          ${a.posicao === 'Goleiro' ? metricTile('Gols Evitados', fmtSigned(a.gols_evitados, 2), `${fmtSigned(p90.gols_evitados, 2)} / 90`, corSigned(a.gols_evitados)) : ''}
+        </div>
+      </section>` : ''}
+
+    <div class="sm-grid-2">
+      <section class="sm-card" id="sm-shotmap-card">
+        <div class="sm-card-head">
+          <div>
+            <h2>Mapa de Finalizações</h2>
+            <small id="sm-shotmap-sub">${fins.length} chutes registrados · ${golsShot} gols · ${fmtNum(xgShot, 2)} xG acumulado</small>
+          </div>
+        </div>
+        <div class="sm-chart-tabs" id="sm-shotmap-filters"></div>
+        <div id="sm-shotmap-slot"></div>
       </section>
 
       <section class="sm-card">
         <div class="sm-card-head">
           <div>
             <h2>Pares Históricos na Mesma Idade (±1 ano)</h2>
-            <small>Comparação estrita com atletas da base de treino (900+ min) quando tinham entre <strong>${esc(pr.janela_comparacao || '—')}</strong> — nunca contra números de outras idades</small>
+            <small>Comparação estrita com atletas da base de treino (900+ min) quando tinham entre <strong>${esc(pr.janela_comparacao || '—')}</strong></small>
           </div>
         </div>
         ${!data.similares?.length ? '<div class="df-muted">Sem pares históricos suficientes nessa faixa de idade (±1 ano) com 900+ min na base.</div>' : `
           <div style="display:grid;gap:10px;">
-            ${data.similares.map(s => `
+            ${data.similares.map(sim => `
               <div style="display:grid;gap:6px;padding:11px 13px;border-radius:12px;background:var(--df-raised);border:1px solid var(--df-border-soft);">
                 <div style="display:flex;align-items:center;gap:11px;">
-                  <a href="/jogador/${s.id_jogador}" style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;">
-                    ${avatarJogador(s.url_foto, s.nome_jogador, 'sm')}
+                  <a href="/jogador/${sim.id_jogador}" style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;">
+                    ${avatarJogador(sim.url_foto, sim.nome_jogador, 'sm')}
                     <div style="min-width:0;">
-                      <strong style="display:block;font-size:13px;">${esc(s.nome_jogador)}</strong>
+                      <strong style="display:block;font-size:13px;">${esc(sim.nome_jogador)}</strong>
                       <small style="display:inline-flex;align-items:center;gap:5px;color:var(--df-muted);font-size:11px;flex-wrap:wrap;">
-                        Comparado aos <strong>${s.idade_comparada}a</strong> (${esc(s.temporada_comparada || '')}) ·
-                        ${escudoClube(s.url_escudo_comparado, s.clube_comparado, 'xs')} ${esc(s.clube_comparado || '')} ·
-                        Rat ${fmtNum(s.rating_na_idade, 2)} · Score ${fmtNum(s.score_na_idade, 1)}
+                        Comparado aos <strong>${sim.idade_comparada}a</strong> (${esc(sim.temporada_comparada || '')}) ·
+                        ${escudoClube(sim.url_escudo_comparado, sim.clube_comparado, 'xs')} ${esc(sim.clube_comparado || '')} ·
+                        Rat ${fmtNum(sim.rating_na_idade, 2)} · Score ${fmtNum(sim.score_na_idade, 1)}
                       </small>
                     </div>
                   </a>
-                  <span class="sm-search-pot">${fmtNum(s.similaridade_pct, 0)}% igual</span>
-                  <a class="df-pill" href="/comparar?a=${a.id_jogador}&b=${s.id_jogador}" style="min-height:26px;padding:3px 8px;font-size:11px;">Comparar</a>
+                  <span class="sm-search-pot">${fmtNum(sim.similaridade_pct, 0)}% igual</span>
+                  <a class="df-pill" href="/comparar?a=${a.id_jogador}&b=${sim.id_jogador}" style="min-height:26px;padding:3px 8px;font-size:11px;">Comparar</a>
                 </div>
                 <div style="font-size:11.5px;color:var(--df-secondary);padding-left:46px;">
-                  <span class="df-muted">Evolução posterior:</span> <strong style="color:${corSigned(s.delta_score_3a) || 'var(--df-text)'}">${esc(s.resumo_trajetoria || '')}</strong>
+                  <span class="df-muted">Evolução posterior:</span> <strong style="color:${corSigned(sim.delta_score_3a) || 'var(--df-text)'}">${esc(sim.resumo_trajetoria || '')}</strong>
                 </div>
               </div>`).join('')}
           </div>
@@ -487,46 +878,123 @@ function render(data) {
       </section>
     </div>
 
-    ${data.por_temporada?.length ? `
+    ${data.por_competicao?.length ? `
       <section class="sm-card" style="margin-bottom:16px;">
         <div class="sm-card-head">
-          <div><h2>Histórico por Temporada</h2><small>Clique em uma temporada para filtrar as partidas e o mapa de finalizações</small></div>
-          ${temporadaAtiva ? `<button type="button" class="df-pill" id="btn-todas-temps">Ver todas as temporadas</button>` : ''}
+          <div><h2>Total por Competição (${esc(filtroLabel)})</h2><small>Desempenho consolidado em cada campeonato com linha de total geral</small></div>
+          ${(temporadaAtiva || clubeAtivo) ? `<button type="button" class="df-pill" id="btn-todas-temps">Ver todas as temporadas e clubes</button>` : ''}
         </div>
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>Temporada</th><th>Campeonato</th><th>Clube</th><th>Idade</th><th>Jogos</th><th>Titular</th><th>Min</th><th>Rating</th><th>Gols</th><th>Assist.</th><th>xG</th><th>xA</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Competição</th>
+                <th>Clube</th>
+                <th>Jogos</th>
+                <th>Titular</th>
+                <th>Min</th>
+                <th>Rating</th>
+                <th>${ehGk ? 'GS' : 'Gols'}</th>
+                <th>Assist.</th>
+                <th>xG Médio / j</th>
+                <th>xG Total</th>
+                <th>xA Total</th>
+              </tr>
+            </thead>
             <tbody>
-              ${data.por_temporada.map(t => `
-                <tr data-temp-row="${esc(t.temporada)}" style="cursor:pointer;${temporadaAtiva === t.temporada ? 'background:var(--df-accent-soft);' : ''}">
-                  <td><strong>${esc(t.temporada)}</strong></td>
-                  <td><span class="sm-cell-club">${logoLiga(t.url_liga, t.campeonato, 'xs')} ${esc(t.campeonato)}</span></td>
-                  <td><a class="sm-cell-club" href="/clube/${t.id_clube}">${escudoClube(t.url_escudo, t.clube, 'xs')} ${esc(t.clube)}</a></td>
-                  <td>${t.idade_media != null ? `${Math.floor(t.idade_media)}a` : '—'}</td>
-                  <td>${t.jogos}</td>
-                  <td>${t.titular}</td>
-                  <td>${fmtInt(t.minutos)}'</td>
-                  <td><span class="sm-rate ${ratingClass(t.rating)}">${fmtNum(t.rating, 2)}</span></td>
-                  <td><strong>${t.gols}</strong></td>
-                  <td>${t.assistencias}</td>
-                  <td>${fmtNum(t.xg, 2)}</td>
-                  <td>${fmtNum(t.xa, 2)}</td>
+              ${data.por_competicao.map((c, idx) => `
+                <tr>
+                  <td><a class="sm-cell-club" href="/liga/${c.id_campeonato}">${logoLiga(c.url_liga, c.campeonato, 'xs')} <strong>${esc(c.campeonato)}</strong></a></td>
+                  <td>
+                    <span style="display:inline-flex;align-items:center;gap:6px;">
+                      <a class="sm-cell-club" href="/clube/${c.id_clube}">
+                        ${escudoClube(c.url_escudo, c.clube, 'xs')} ${esc(c.clube || '—')}
+                      </a>
+                      ${c.qtd_clubes > 1
+                        ? `<span class="sm-clubes-more" data-comp-idx="${idx}" tabindex="0">+${c.qtd_clubes - 1}</span>`
+                        : ''}
+                    </span>
+                  </td>
+                  <td><strong>${fmtInt(c.jogos)}</strong></td>
+                  <td>${fmtInt(c.titular)}</td>
+                  <td>${fmtInt(c.minutos)}'</td>
+                  <td>${c.rating != null ? `<span class="sm-rate ${ratingClass(c.rating)}">${fmtNum(c.rating, 2)}</span>` : '—'}</td>
+                  <td><strong>${ehGk ? `${fmtInt(c.gols_sofridos)}${c.gols > 0 ? ` (${fmtInt(c.gols)}G)` : ''}` : fmtInt(c.gols)}</strong></td>
+                  <td>${fmtInt(c.assistencias)}</td>
+                  <td><strong>${c.xg_medio != null ? fmtNum(c.xg_medio, 2) : '—'}</strong></td>
+                  <td class="df-muted">${c.xg_total != null ? fmtNum(c.xg_total, 2) : '—'}</td>
+                  <td class="df-muted">${c.xa_total != null ? fmtNum(c.xa_total, 2) : '—'}</td>
                 </tr>`).join('')}
             </tbody>
+            ${data.por_competicao_total ? `
+              <tfoot>
+                <tr class="sm-table-total-row">
+                  <td colspan="2"><strong>TOTAL GERAL (${data.por_competicao.length} ${data.por_competicao.length === 1 ? 'competição' : 'competições'})</strong></td>
+                  <td><strong>${fmtInt(data.por_competicao_total.jogos)}</strong></td>
+                  <td><strong>${fmtInt(data.por_competicao_total.titular)}</strong></td>
+                  <td><strong>${fmtInt(data.por_competicao_total.minutos)}'</strong></td>
+                  <td>${data.por_competicao_total.rating != null ? `<span class="sm-rate ${ratingClass(data.por_competicao_total.rating)}">${fmtNum(data.por_competicao_total.rating, 2)}</span>` : '—'}</td>
+                  <td><strong>${ehGk ? `${fmtInt(data.por_competicao_total.gols_sofridos)}${data.por_competicao_total.gols > 0 ? ` (${fmtInt(data.por_competicao_total.gols)}G)` : ''}` : fmtInt(data.por_competicao_total.gols)}</strong></td>
+                  <td><strong>${fmtInt(data.por_competicao_total.assistencias)}</strong></td>
+                  <td><strong style="color:var(--df-orange)">${data.por_competicao_total.xg_medio != null ? fmtNum(data.por_competicao_total.xg_medio, 2) : '—'}</strong></td>
+                  <td><strong>${data.por_competicao_total.xg_total != null ? fmtNum(data.por_competicao_total.xg_total, 2) : '—'}</strong></td>
+                  <td><strong>${data.por_competicao_total.xa_total != null ? fmtNum(data.por_competicao_total.xa_total, 2) : '—'}</strong></td>
+                </tr>
+              </tfoot>` : ''}
           </table>
         </div>
       </section>
     ` : ''}
 
-    <section class="sm-card">
+    <section class="sm-card" id="sm-partidas-card">
       <div class="sm-card-head">
-        <div><h2>Últimas Partidas ${temporadaAtiva ? `(${esc(temporadaAtiva)})` : ''}</h2><small>Desempenho individual jogo a jogo</small></div>
+        <div><h2>Últimas Partidas (${esc(filtroLabel)})</h2><small>Desempenho individual jogo a jogo · 20 partidas por página</small></div>
+        <span class="df-count">${fmtInt((data.partidas || []).length)} partida(s)</span>
       </div>
+      <div id="sm-partidas-table-slot"></div>
+    </section>
+  `;
+
+  function renderTabelaPartidas() {
+    const slot = root.querySelector('#sm-partidas-table-slot');
+    if (!slot) return;
+    const todas = data.partidas || [];
+    const total = todas.length;
+    if (!total) {
+      slot.innerHTML = '<div class="df-empty"><p>Nenhuma partida encontrada para este filtro.</p></div>';
+      return;
+    }
+    const totalPag = Math.max(1, Math.ceil(total / PARTIDAS_POR_PAGINA));
+    if (paginaPartidas > totalPag) paginaPartidas = totalPag;
+    if (paginaPartidas < 1) paginaPartidas = 1;
+    const ini = (paginaPartidas - 1) * PARTIDAS_POR_PAGINA;
+    const fatia = todas.slice(ini, ini + PARTIDAS_POR_PAGINA);
+    const fim = Math.min(total, ini + PARTIDAS_POR_PAGINA);
+
+    const botoes = [];
+    const addBtn = (p, label = String(p), active = false, disabled = false) => {
+      botoes.push(`<button type="button" class="df-pill ${active ? 'active' : ''}" data-part-pag="${p}" ${disabled ? 'disabled' : ''}>${label}</button>`);
+    };
+    addBtn(Math.max(1, paginaPartidas - 1), '← Anterior', false, paginaPartidas <= 1);
+    const start = Math.max(1, paginaPartidas - 2);
+    const end = Math.min(totalPag, paginaPartidas + 2);
+    if (start > 1) {
+      addBtn(1, '1', paginaPartidas === 1);
+      if (start > 2) botoes.push('<span class="df-muted" style="padding:0 4px;">…</span>');
+    }
+    for (let p = start; p <= end; p++) addBtn(p, String(p), p === paginaPartidas);
+    if (end < totalPag) {
+      if (end < totalPag - 1) botoes.push('<span class="df-muted" style="padding:0 4px;">…</span>');
+      addBtn(totalPag, String(totalPag), paginaPartidas === totalPag);
+    }
+    addBtn(Math.min(totalPag, paginaPartidas + 1), 'Próxima →', false, paginaPartidas >= totalPag);
+
+    slot.innerHTML = `
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>Data</th><th>Competição</th><th>Adversário</th><th>Placar</th><th>Min</th><th>Rating</th><th>G</th><th>A</th><th>xG</th><th>Passes Dec.</th><th>Dribles</th><th>Desarmes</th><th>Dist.</th></tr></thead>
+          <thead><tr><th>Data</th><th>Competição</th><th>Adversário</th><th>Placar</th><th>Min</th><th>Rating</th><th>${ehGk ? 'Def / GS' : 'G'}</th><th>A</th><th>xG</th><th>Passes Dec.</th><th>Dribles</th><th>Desarmes</th><th>Dist.</th></tr></thead>
           <tbody>
-            ${(data.partidas || []).map(p => `
+            ${fatia.map(p => `
               <tr>
                 <td class="df-muted">${fmtDate(p.data_partida)}</td>
                 <td>${esc(p.campeonato)} <span class="df-muted">${esc(p.temporada)}</span></td>
@@ -538,10 +1006,10 @@ function render(data) {
                 </td>
                 <td><a href="/jogo/${p.id_jogo}"><strong>${p.gols_mandante ?? '—'} × ${p.gols_visitante ?? '—'}</strong></a></td>
                 <td>${p.minutos_jogados}' ${p.titular === 'Sim' ? '' : '<span class="df-muted">(Res)</span>'}</td>
-                <td><span class="sm-rate ${ratingClass(p.rating)}">${fmtNum(p.rating, 2)}</span></td>
-                <td><strong>${p.gols}</strong></td>
+                <td>${p.rating != null ? `<span class="sm-rate ${ratingClass(p.rating)}">${fmtNum(p.rating, 2)}</span>` : '—'}</td>
+                <td><strong>${ehGk ? `${p.defesas_goleiro ?? 0} / ${p.gols_sofridos ?? 0}` : p.gols}</strong></td>
                 <td>${p.assistencias}</td>
-                <td>${fmtNum(p.xg, 2)}</td>
+                <td>${p.xg != null ? fmtNum(p.xg, 2) : '—'}</td>
                 <td>${p.passes_decisivos}</td>
                 <td>${p.dribles_certos}</td>
                 <td>${p.desarmes}</td>
@@ -550,8 +1018,120 @@ function render(data) {
           </tbody>
         </table>
       </div>
-    </section>
-  `;
+      <div class="sm-pagination">
+        <div class="df-muted" style="font-size:12px;">
+          Mostrando <strong>${fmtInt(ini + 1)}–${fmtInt(fim)}</strong> de <strong>${fmtInt(total)}</strong> partida(s) · Página <strong>${paginaPartidas}</strong> de ${fmtInt(totalPag)} (20 por página)
+        </div>
+        <div class="sm-pagination-btns">${botoes.join('')}</div>
+      </div>`;
+
+    slot.querySelectorAll('[data-part-pag]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const next = Number(btn.dataset.partPag);
+        if (next && next !== paginaPartidas) {
+          paginaPartidas = next;
+          renderTabelaPartidas();
+          root.querySelector('#sm-partidas-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    });
+  }
+
+  renderTabelaPartidas();
+
+  function matchShotFilter(f, tipo) {
+    if (tipo === 'gol') return f.desfecho === 'Gol';
+    if (tipo === 'certas') return f.desfecho === 'Gol' || f.desfecho === 'Defendido pelo goleiro';
+    if (tipo === 'erradas') return f.desfecho === 'Para fora' || f.desfecho === 'Bloqueado';
+    if (tipo === 'trave') return f.desfecho === 'Na trave';
+    return true;
+  }
+
+  function renderShotmap() {
+    const filtersEl = root.querySelector('#sm-shotmap-filters');
+    const slotEl = root.querySelector('#sm-shotmap-slot');
+    const subEl = root.querySelector('#sm-shotmap-sub');
+    if (!filtersEl || !slotEl) return;
+
+    const opcoes = [
+      ['todas', 'Todas', 'Todas as finalizações'],
+      ['gol', 'Gol', 'Somente gols marcados'],
+      ['certas', 'Certas', 'No alvo (Gol + Defendido pelo goleiro)'],
+      ['erradas', 'Erradas', 'Fora do alvo (Para fora + Bloqueado)'],
+      ['trave', 'Na trave', 'Bolas na trave'],
+    ];
+
+    filtersEl.innerHTML = opcoes.map(([k, lbl, tip]) => {
+      const cnt = fins.filter(f => matchShotFilter(f, k)).length;
+      return `<button type="button" class="df-pill ${filtroShotmap === k ? 'active' : ''}" data-shot-filter="${k}" title="${esc(tip)}">${esc(lbl)} (${fmtInt(cnt)})</button>`;
+    }).join('');
+
+    const filtradas = fins.filter(f => matchShotFilter(f, filtroShotmap));
+    const golsF = filtradas.filter(f => f.desfecho === 'Gol').length;
+    const xgF = filtradas.reduce((acc, f) => acc + Number(f.xg || 0), 0);
+    if (subEl) {
+      subEl.textContent = `${fmtInt(filtradas.length)} finalização(ões) exibida(s) · ${fmtInt(golsF)} gols · ${fmtNum(xgF, 2)} xG acumulado`;
+    }
+
+    slotEl.innerHTML = filtradas.length
+      ? `${svgShotmapSofascore(filtradas)}${legendaShotmap()}`
+      : '<div class="df-empty"><p>Sem finalizações registradas nessa categoria para o filtro atual.</p></div>';
+
+    filtersEl.querySelectorAll('[data-shot-filter]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        filtroShotmap = btn.dataset.shotFilter;
+        renderShotmap();
+      });
+    });
+  }
+
+  renderShotmap();
+
+  // Popover flutuante ao passar o mouse sobre "+N" clubes na tabela Total por Competição
+  let clubPop = document.getElementById('sm-clubes-popover');
+  if (!clubPop) {
+    clubPop = document.createElement('div');
+    clubPop.id = 'sm-clubes-popover';
+    clubPop.className = 'sm-clubes-popover';
+    clubPop.hidden = true;
+    document.body.appendChild(clubPop);
+  }
+  let popHideTimer;
+  const hideClubPop = () => {
+    popHideTimer = setTimeout(() => { clubPop.hidden = true; }, 140);
+  };
+  clubPop.onmouseenter = () => clearTimeout(popHideTimer);
+  clubPop.onmouseleave = hideClubPop;
+
+  root.querySelectorAll('.sm-clubes-more').forEach(badge => {
+    const showPop = () => {
+      clearTimeout(popHideTimer);
+      const comp = (data.por_competicao || [])[Number(badge.dataset.compIdx)];
+      const lista = comp?.clubes_lista || [];
+      if (!lista.length) return;
+      clubPop.innerHTML = `
+        <div class="sm-clubes-pop-title">Clubes em ${esc(comp.campeonato)}</div>
+        ${lista.map(cl => `
+          <a class="sm-clubes-pop-row" href="/clube/${cl.id_clube}">
+            <span class="sm-cell-club">${escudoClube(cl.url_escudo, cl.clube, 'xs')} <strong>${esc(cl.clube)}</strong></span>
+            <span class="df-muted">${fmtInt(cl.jogos)} ${cl.jogos === 1 ? 'jogo' : 'jogos'}</span>
+          </a>`).join('')}`;
+      clubPop.hidden = false;
+      const r = badge.getBoundingClientRect();
+      const pw = clubPop.offsetWidth || 240;
+      const ph = clubPop.offsetHeight || 120;
+      let left = r.left;
+      if (left + pw > window.innerWidth - 12) left = Math.max(12, window.innerWidth - pw - 12);
+      let top = r.bottom + 6;
+      if (top + ph > window.innerHeight - 12) top = Math.max(12, r.top - ph - 6);
+      clubPop.style.left = `${left}px`;
+      clubPop.style.top = `${top}px`;
+    };
+    badge.addEventListener('mouseenter', showPop);
+    badge.addEventListener('focus', showPop);
+    badge.addEventListener('mouseleave', hideClubPop);
+    badge.addEventListener('blur', hideClubPop);
+  });
 
   montarEditorNome(root.querySelector('#sm-nome-jogador-slot'), {
     nomeAtual: a.nome_jogador,
@@ -563,24 +1143,69 @@ function render(data) {
     },
   });
 
-  root.querySelectorAll('[data-temp-row]').forEach(tr => tr.addEventListener('click', ev => {
-    if (ev.target.closest('a')) return;
-    temporadaAtiva = tr.dataset.tempRow;
+  // Eventos dos filtros Temporada & Clube
+  root.querySelector('#p-filtro-temp')?.addEventListener('change', ev => {
+    temporadaAtiva = ev.target.value;
+    paginaPartidas = 1;
     carregar();
-  }));
-  root.querySelector('#btn-todas-temps')?.addEventListener('click', () => {
+  });
+  root.querySelector('#p-filtro-clube')?.addEventListener('change', ev => {
+    clubeAtivo = ev.target.value;
+    paginaPartidas = 1;
+    carregar();
+  });
+  root.querySelector('#p-limpar-filtros')?.addEventListener('click', () => {
     temporadaAtiva = '';
+    clubeAtivo = '';
+    paginaPartidas = 1;
     carregar();
   });
 
-  inicializarSimulador(a);
+  root.querySelector('#btn-todas-temps')?.addEventListener('click', () => {
+    temporadaAtiva = '';
+    clubeAtivo = '';
+    paginaPartidas = 1;
+    carregar();
+  });
+
+  // Renderiza gráficos ECharts (aguardando script defer se necessário)
+  const mountCharts = () => {
+    renderCoreLineCharts(root, data);
+    renderFullAnalyticsCharts(root, data);
+  };
+  if (typeof window.echarts !== 'undefined') {
+    mountCharts();
+  } else {
+    let tries = 0;
+    const iv = setInterval(() => {
+      tries++;
+      if (typeof window.echarts !== 'undefined' || tries > 40) {
+        clearInterval(iv);
+        mountCharts();
+      }
+    }, 100);
+  }
+
+  if (temModelo) inicializarSimulador(a);
 }
+
+// Re-renderiza gráficos automaticamente ao trocar tema escuro/claro
+document.addEventListener('df:theme', () => {
+  if (ultimoPayload) {
+    disposeAllCharts();
+    renderCoreLineCharts(root, ultimoPayload);
+    renderFullAnalyticsCharts(root, ultimoPayload);
+  }
+});
 
 async function carregar() {
   try {
-    const q = temporadaAtiva ? `?temporada=${encodeURIComponent(temporadaAtiva)}` : '';
+    const qs = new URLSearchParams();
+    if (temporadaAtiva) qs.set('temporada', temporadaAtiva);
+    if (clubeAtivo) qs.set('clube_id', clubeAtivo);
+    const q = qs.toString() ? `?${qs.toString()}` : '';
     const res = await fetch(`/api/jogador/${idJogador}${q}`);
-    if (!res.ok) throw new Error('Atleta não encontrado no BigQuery.');
+    if (!res.ok) throw new Error('Atleta não encontrado no banco.');
     render(await res.json());
   } catch (err) {
     root.innerHTML = `<div class="df-error"><h3>Erro ao carregar atleta</h3><p>${esc(err.message)}</p></div>`;

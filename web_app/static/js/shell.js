@@ -12,6 +12,8 @@
     ['Jogos', '/jogos', 'calendar'],
     ['Campeonatos', '/campeonatos', 'trophy'],
     ['Clubes', '/clubes', 'shield'],
+    ['Jogadores', '/jogadores', 'users'],
+    ['Técnicos', '/tecnicos', 'coach'],
     ['Estatísticas', '/estatisticas', 'chart'],
   ];
 
@@ -23,6 +25,8 @@
     trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4ZM7 6H4v2a4 4 0 0 0 4 4M17 6h3v2a4 4 0 0 1-4 4"/>',
     calendar: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/>',
     shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+    coach: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6M9 16h4"/>',
     chart: '<path d="M3 3v18h18M7 16l4-4 3 2 6-7"/>',
     refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -57,7 +61,9 @@
 
   const path = location.pathname;
   const active =
-    path === '/' || path.startsWith('/jogador/') ? '/' :
+    path === '/' ? '/' :
+    path.startsWith('/jogadores') || path.startsWith('/jogador/') ? '/jogadores' :
+    path.startsWith('/tecnico') ? '/tecnicos' :
     path.startsWith('/rankings') ? '/rankings' :
     path.startsWith('/fisico') ? '/fisico' :
     path.startsWith('/comparar') ? '/comparar' :
@@ -74,9 +80,12 @@
     '/jogos': 'Central de partidas e raio-X por jogo',
     '/campeonatos': 'Competições, divisões e classificação',
     '/clubes': 'Clubes, elencos e aproveitamento de jovens talentos',
+    '/jogadores': 'Catálogo completo de atletas por nome, nacionalidade, posição, clube atual ou passagem',
+    '/tecnicos': 'Catálogo completo de treinadores, aproveitamento e histórico de clubes',
     '/estatisticas': 'Laboratório de estatísticas de atletas, clubes e técnicos',
   };
-  const activeTitle = path.startsWith('/jogador/') ? 'Dossiê do Atleta' :
+  const activeTitle = path.startsWith('/jogador/') ? 'Perfil & Dossiê do Jogador' :
+    path.startsWith('/tecnico/') ? 'Perfil & Carreira do Técnico' :
     path.startsWith('/jogo/') ? 'Raio-X da Partida' :
     path.startsWith('/liga/') ? 'Campeonato' :
     path.startsWith('/clube/') ? 'Perfil do Clube' :

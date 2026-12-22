@@ -1,6 +1,6 @@
 /* ScoutMatch — Estilos dedicados (Talentos, Projeção, Fotos, Escudos, Comparador) */
 
-.sm-page { max-width: 1620px; margin: 0 auto; padding: clamp(16px, 2.2vw, 30px); }
+.sm-page { max-width: 1840px; margin: 0 auto; padding: clamp(14px, 1.8vw, 24px); }
 
 /* Imagens: Fotos de atletas e Escudos de clubes */
 .sm-avatar {
@@ -272,10 +272,154 @@
   border: 1px solid rgba(255,118,46,.42);
 }
 
+/* Cabeçalhos de tabela ordenáveis */
+.sm-th-sort {
+  cursor: pointer; user-select: none; white-space: nowrap;
+  transition: color .15s, background .15s;
+}
+.sm-th-sort:hover { color: var(--df-orange) !important; background: var(--df-raised); }
+.sm-th-sort.is-sorted { color: var(--df-orange) !important; }
+.sm-sort-arrow {
+  display: inline-block; margin-left: 4px; font-size: 10px; opacity: 0.45;
+  vertical-align: middle;
+}
+.sm-th-sort.is-sorted .sm-sort-arrow { opacity: 1; color: var(--df-orange); }
+
+/* Bandeiras e selo de seleção */
+.sm-flag {
+  display: inline-block; object-fit: cover; border-radius: 3px;
+  border: 1px solid rgba(255,255,255,.16); vertical-align: middle; flex-shrink: 0;
+  box-shadow: 0 1px 4px rgba(0,0,0,.28);
+}
+.sm-flag-xs { width: 18px; height: 13px; }
+.sm-flag-sm { width: 22px; height: 15px; }
+.sm-flag-md { width: 28px; height: 20px; }
+.sm-flag-lg { width: 34px; height: 24px; border-radius: 4px; }
+.sm-flag-fallback {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 800;
+  background: var(--df-raised); border: 1px solid var(--df-border); color: var(--df-secondary);
+}
+.sm-selecao-pill {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 5px 12px; border-radius: 999px;
+  background: linear-gradient(135deg, rgba(74,215,160,.14), rgba(117,190,245,.12));
+  border: 1px solid rgba(74,215,160,.36);
+  font-size: 12.5px; font-weight: 800; color: var(--df-text); white-space: nowrap;
+}
+.sm-selecao-pill strong { color: var(--df-win); font-weight: 900; }
+
+/* Cards resumo do perfil do jogador */
+.sm-player-summary-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: 14px; margin-bottom: 18px;
+}
+.sm-summary-card {
+  position: relative; overflow: hidden;
+  padding: 18px 20px; border-radius: var(--df-radius-l);
+  background: var(--df-surface); border: 1px solid var(--df-border);
+  box-shadow: var(--df-shadow);
+  transition: transform .18s ease, border-color .18s ease;
+}
+.sm-summary-card:hover { transform: translateY(-2px); border-color: var(--df-orange); }
+.sm-summary-card::after {
+  content: ""; position: absolute; right: -18px; top: -18px; width: 76px; height: 76px;
+  border-radius: 50%; background: radial-gradient(circle, var(--card-accent, rgba(255,118,46,.16)), transparent 70%);
+  pointer-events: none;
+}
+.sm-summary-card .sm-sum-label {
+  display: block; font-size: 11px; font-weight: 800; text-transform: uppercase;
+  letter-spacing: .07em; color: var(--df-muted);
+}
+.sm-summary-card .sm-sum-val {
+  display: block; font-size: 32px; font-weight: 950; line-height: 1.15; margin: 6px 0 3px;
+}
+.sm-summary-card .sm-sum-sub {
+  display: block; font-size: 11.5px; color: var(--df-secondary);
+}
+
+/* Cabeçalho info chips (idade, altura, clube atual, seleção) */
+.sm-player-meta-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  margin-top: 8px;
+}
+.sm-meta-chip {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 5px 11px; border-radius: 10px;
+  background: var(--df-raised); border: 1px solid var(--df-border);
+  font-size: 12.5px; color: var(--df-secondary);
+}
+.sm-meta-chip strong { color: var(--df-text); font-weight: 800; }
+
+/* Containers ECharts modernos */
+.sm-echart { width: 100%; height: 310px; }
+.sm-echart-sm { width: 100%; height: 270px; }
+.sm-echart-lg { width: 100%; height: 360px; }
+.sm-echart-xl { width: 100%; height: 400px; }
+
+.sm-chart-tabs {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px;
+}
+
+.sm-kpi-strip {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 12px;
+  border-top: 1px solid var(--df-border-soft);
+}
+.sm-kpi-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; border-radius: 8px;
+  background: var(--df-raised); border: 1px solid var(--df-border-soft);
+  font-size: 11.5px; color: var(--df-muted);
+}
+.sm-kpi-chip strong { color: var(--df-text); font-weight: 850; }
+
+.sm-table-total-row td {
+  background: var(--df-raised) !important;
+  border-top: 2px solid var(--df-orange) !important;
+  font-size: 13px;
+}
+
+.sm-table-compact th,
+.sm-table-compact td {
+  padding: 10px 8px !important;
+  white-space: nowrap;
+}
+.sm-table-compact .sm-cell-player { min-width: 150px; }
+
+/* Badge "+N" clubes com popover flutuante */
+.sm-clubes-more {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 1px 7px; border-radius: 999px;
+  font-size: 11px; font-weight: 800; cursor: pointer;
+  background: var(--df-raised); border: 1px solid var(--df-border-strong);
+  color: var(--df-orange); transition: background .15s, border-color .15s;
+}
+.sm-clubes-more:hover, .sm-clubes-more:focus {
+  background: var(--df-accent-soft); border-color: var(--df-orange); outline: none;
+}
+.sm-clubes-popover {
+  position: fixed; z-index: 900; min-width: 230px; max-width: 320px;
+  padding: 10px 12px; border-radius: 12px;
+  background: var(--df-surface); border: 1px solid var(--df-border-strong);
+  box-shadow: 0 12px 32px rgba(0,0,0,.45);
+  display: grid; gap: 6px;
+}
+.sm-clubes-popover[hidden] { display: none !important; }
+.sm-clubes-pop-title {
+  font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--df-muted); padding-bottom: 5px; border-bottom: 1px solid var(--df-border-soft);
+}
+.sm-clubes-pop-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 4px 6px; border-radius: 7px; font-size: 12px; transition: background .12s;
+}
+.sm-clubes-pop-row:hover { background: var(--df-hover); color: var(--df-text); }
+
 @media (max-width: 960px) {
   .sm-grid-2, .sm-grid-3 { grid-template-columns: 1fr; }
   .sm-match-card { grid-template-columns: 1fr auto 1fr; }
   .sm-match-card .sm-hide-sm { display: none; }
   .sm-cmp-bar-row { grid-template-columns: 52px 1fr 110px 1fr 52px; }
   .sm-transfer-controls { grid-template-columns: 1fr; }
+  .sm-echart, .sm-echart-lg, .sm-echart-xl { height: 280px; }
 }

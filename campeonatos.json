@@ -4,7 +4,7 @@
         "campeonato": "Brasileiro",
         "pais": "Brasil",
         "divisao": 1,
-        "87678": "2026"
+        "111145": "2027"
     },
 
         "17": {
@@ -671,8 +671,6 @@
         "campeonato": "Copa Grão Pará",
         "pais": "Brasil",
         "divisao": 1,
-        "59369": "2024",
-        "74208": "2025",
         "90635": "2026"
     },
 
@@ -681,10 +679,6 @@
         "campeonato": "Recopa Gaúcha",
         "pais": "Brasil",
         "divisao": 1,
-        "57791": "2022",
-        "47967": "2023",
-        "58431": "2024",
-        "77809": "2025",
         "93131": "2026"
     },
 
@@ -693,9 +687,6 @@
         "campeonato": "Recopa Catarinense",
         "pais": "Brasil",
         "divisao": 1,
-        "47957": "2023",
-        "57050": "2024",
-        "70669": "2025",
         "90031": "2026"
     },
 
@@ -704,8 +695,6 @@
         "campeonato": "Supercopa Grão-Pará",
         "divisao": 1,
         "pais": "Brasil",
-        "56969": "2024",
-        "70046": "2025",
         "87386": "2026"
     }
 

@@ -1,7 +1,8 @@
 """Camada de acesso ao MotherDuck / DuckDB para o Web App ScoutMatch.
 
 Recursos de performance:
-  - Cache em 2 níveis (memória + disco em `.bq_cache/`, TTL padrão 30 min)
+  - Cache em 2 níveis (memória + disco binário rápido `.pkl` em `.bq_cache/`, TTL 24h)
+  - Stale-While-Revalidate (SWR): retorna dados em cache instantaneamente e atualiza em segundo plano
   - Single-flight por chave (evita consultas idênticas simultâneas)
   - Pool de threads `run_parallel()` para executar queries independentes em paralelo
   - Proxy local com cache em disco para fotos de atletas e escudos (`/api/img/{tipo}/{id}`)
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import pickle
 import sys
 import threading
 import time
@@ -35,9 +37,13 @@ _CACHE_LOCK = threading.Lock()
 _CACHE: dict[str, tuple[float, Any]] = {}
 _KEY_LOCKS_GUARD = threading.Lock()
 _KEY_LOCKS: dict[str, threading.Lock] = {}
+_SWR_INFLIGHT_LOCK = threading.Lock()
+_SWR_INFLIGHT: set[str] = set()
 
-_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="md_pool")
-DEFAULT_TTL = 1800.0  # 30 minutos (limpável a qualquer momento pelo botão Atualizar)
+_EXECUTOR = ThreadPoolExecutor(max_workers=12, thread_name_prefix="md_pool")
+_SWR_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="md_swr")
+DEFAULT_TTL = 86400.0  # 24 horas (limpável a qualquer momento pelo botão Atualizar)
+MAX_STALE_EXTRA = 86400.0 * 14  # serve stale instantaneamente e revalida em segundo plano
 
 
 def get_client() -> MotherDuckClient:
@@ -70,32 +76,77 @@ def _lock_for(chave: str) -> threading.Lock:
         return lk
 
 
-def _disk_path(chave: str) -> Path:
+def _disk_paths(chave: str) -> tuple[Path, Path]:
     h = hashlib.sha1(chave.encode("utf-8")).hexdigest()
-    return BQ_CACHE_DIR / f"{h}.json"
+    return BQ_CACHE_DIR / f"{h}.pkl", BQ_CACHE_DIR / f"{h}.json"
 
 
-def _read_disk(chave: str, ttl: float) -> tuple[bool, Any]:
-    p = _disk_path(chave)
-    if not p.is_file():
-        return False, None
-    try:
-        idade = time.time() - p.stat().st_mtime
-        if idade > ttl:
-            return False, None
-        return True, json.loads(p.read_text(encoding="utf-8"))
-    except Exception:
-        return False, None
+def _read_disk(chave: str, ttl: float) -> tuple[bool, bool, Any]:
+    """Retorna (encontrou, precisa_revalidar, valor)."""
+    pkl_path, json_path = _disk_paths(chave)
+    agora = time.time()
+    max_age = ttl + MAX_STALE_EXTRA
+
+    if pkl_path.is_file():
+        try:
+            idade = agora - pkl_path.stat().st_mtime
+            if idade <= max_age:
+                with pkl_path.open("rb") as f:
+                    val = pickle.load(f)
+                return True, idade > ttl, val
+        except Exception:
+            pass
+
+    if json_path.is_file():
+        try:
+            idade = agora - json_path.stat().st_mtime
+            if idade <= max_age:
+                val = json.loads(json_path.read_text(encoding="utf-8"))
+                # Migra silenciosamente para .pkl para próximas leituras serem 10x mais rápidas
+                _write_disk(chave, val)
+                return True, idade > ttl, val
+        except Exception:
+            pass
+
+    return False, False, None
 
 
 def _write_disk(chave: str, valor: Any) -> None:
-    p = _disk_path(chave)
+    pkl_path, _ = _disk_paths(chave)
     try:
-        tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(valor, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(p)
+        tmp = pkl_path.with_suffix(f".{threading.get_ident()}.tmp")
+        with tmp.open("wb") as f:
+            pickle.dump(valor, f, protocol=pickle.HIGHEST_PROTOCOL)
+        tmp.replace(pkl_path)
     except Exception:
         pass
+
+
+def _schedule_swr(chave: str, fn: Callable[[], Any], persist_disk: bool) -> None:
+    with _SWR_INFLIGHT_LOCK:
+        if chave in _SWR_INFLIGHT:
+            return
+        _SWR_INFLIGHT.add(chave)
+
+    def _refresh():
+        try:
+            resultado = fn()
+            with _CACHE_LOCK:
+                _CACHE[chave] = (time.monotonic(), resultado)
+            if persist_disk:
+                _write_disk(chave, resultado)
+        except Exception:
+            pass
+        finally:
+            with _SWR_INFLIGHT_LOCK:
+                _SWR_INFLIGHT.discard(chave)
+
+    _SWR_EXECUTOR.submit(_refresh)
+
+
+def is_cached_in_memory(chave: str) -> bool:
+    with _CACHE_LOCK:
+        return chave in _CACHE
 
 
 def query(sql: str, *, ttl: float = DEFAULT_TTL, cache_key: str | None = None) -> list[dict[str, Any]]:
@@ -114,21 +165,33 @@ def cached_compute(
     if ttl > 0:
         with _CACHE_LOCK:
             hit = _CACHE.get(chave)
-            if hit is not None and (agora - hit[0]) < ttl:
-                return hit[1]
+            if hit is not None:
+                idade = agora - hit[0]
+                if idade < ttl:
+                    return hit[1]
+                if idade < ttl + MAX_STALE_EXTRA:
+                    _schedule_swr(chave, fn, persist_disk)
+                    return hit[1]
 
     with _lock_for(chave):
         agora = time.monotonic()
         if ttl > 0:
             with _CACHE_LOCK:
                 hit = _CACHE.get(chave)
-                if hit is not None and (agora - hit[0]) < ttl:
-                    return hit[1]
+                if hit is not None:
+                    idade = agora - hit[0]
+                    if idade < ttl:
+                        return hit[1]
+                    if idade < ttl + MAX_STALE_EXTRA:
+                        _schedule_swr(chave, fn, persist_disk)
+                        return hit[1]
             if persist_disk:
-                ok, disk_val = _read_disk(chave, ttl)
+                ok, stale, disk_val = _read_disk(chave, ttl)
                 if ok:
                     with _CACHE_LOCK:
                         _CACHE[chave] = (time.monotonic(), disk_val)
+                    if stale:
+                        _schedule_swr(chave, fn, persist_disk)
                     return disk_val
 
         resultado = fn()
@@ -152,11 +215,12 @@ def clear_cache() -> int:
     with _CACHE_LOCK:
         n = len(_CACHE)
         _CACHE.clear()
-    for f in BQ_CACHE_DIR.glob("*.json"):
-        try:
-            f.unlink()
-        except OSError:
-            pass
+    for pat in ("*.json", "*.pkl", "*.tmp"):
+        for f in BQ_CACHE_DIR.glob(pat):
+            try:
+                f.unlink()
+            except OSError:
+                pass
     return n
 
 

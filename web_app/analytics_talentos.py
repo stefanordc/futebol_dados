@@ -869,7 +869,7 @@ def _construir_indice_talentos() -> dict[str, Any]:
 
 
 def obter_indice_talentos() -> dict[str, Any]:
-    return db.cached_compute("indice_talentos_v3", _construir_indice_talentos, persist_disk=False)
+    return db.cached_compute("indice_talentos_v3", _construir_indice_talentos, persist_disk=True)
 
 
 # =============================================================================
@@ -1098,7 +1098,7 @@ def _construir_painel_idades() -> dict[str, Any]:
 
 
 def obter_painel_idades() -> dict[str, Any]:
-    return db.cached_compute("painel_idades_engine_v1", _construir_painel_idades, persist_disk=False)
+    return db.cached_compute("painel_idades_engine_v1", _construir_painel_idades, persist_disk=True)
 
 
 def analisar_pares_e_projecao_idade(
