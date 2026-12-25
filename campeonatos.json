@@ -147,6 +147,7 @@
         "link_base": "https://www.sofascore.com/pt/football/tournament/bolivia/division-profesional/",
         "campeonato": "Boliviano",
         "pais": "Bolívia",
+        "divisao": 1,
         "92509": "2026"
     },
 
@@ -154,12 +155,14 @@
         "link_base": "https://www.sofascore.com/pt/football/tournament/south-america/conmebol-libertadores/",
         "campeonato": "Libertadores",
         "pais": "América do Sul",
+        "divisao": 1,
         "87760": "2026"
     },
 
     "480": {
         "link_base": "https://www.sofascore.com/pt/football/tournament/south-america/conmebol-sudamericana/",
         "campeonato": "Sul-Americana",
+        "divisao": 1,
         "pais": "América do Sul",
         "87770": "2026"
     },
@@ -168,6 +171,7 @@
         "link_base": "https://www.sofascore.com/pt/football/tournament/south-america/conmebol-recopa/",
         "campeonato": "Recopa Sul-Americana",
         "pais": "América do Sul",
+        "divisao": 1,
         "87761": "2026"
     },
 
@@ -175,6 +179,7 @@
         "link_base": "https://www.sofascore.com/pt/football/tournament/europe/uefa-champions-league/",
         "campeonato": "Liga dos Campeões",
         "pais": "Europa",
+        "divisao": 1,
         "96518": "2026/2027"
     },
 
