@@ -1,14 +1,18 @@
 import argparse
+import html
 import json
 import logging
 import os
 import random
 import re
 import shutil
+import smtplib
+import ssl
 import subprocess
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 from pathlib import Path
 
 from selenium import webdriver
@@ -29,6 +33,8 @@ from motherduck_db import MotherDuckClient
 PASTA_CONFIG = Path(__file__).resolve().parent
 ARQUIVO_CAMPEONATOS_PADRAO = PASTA_CONFIG / "campeonatos.json"
 ARQUIVO_CLUBES_PADRAO = PASTA_CONFIG / "clubes.json"
+ARQUIVO_RESUMO_COLETA = PASTA_CONFIG / "backups_logs" / "coleta_diaria_resumo.json"
+DEFAULT_EMAIL = "stefanobrunofaria@gmail.com"
 
 BASE_URL = "https://www.sofascore.com/api/v1"
 BRASILIA_TZ = timezone(timedelta(hours=-3))
@@ -892,7 +898,15 @@ def _achar_navegador():
         rf"{local}\Google\Chrome\Application\chrome.exe",
         rf"{pf86}\Microsoft\Edge\Application\msedge.exe",
         rf"{pf}\Microsoft\Edge\Application\msedge.exe",
+        "/usr/bin/google-chrome",
+        "/usr/bin/google-chrome-stable",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
     ]
+    for bin_name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"):
+        encontrado = shutil.which(bin_name)
+        if encontrado:
+            candidatos.append(encontrado)
     for caminho in candidatos:
         if caminho and os.path.isfile(caminho):
             return caminho
@@ -925,15 +939,19 @@ def _garantir_navegador_depuracao():
     perfil = _pasta_perfil()
     perfil.mkdir(parents=True, exist_ok=True)
     logger.info("Abrindo navegador: %s (perfil: %s)", caminho, perfil)
-    proc = subprocess.Popen([
+    cmd_nav = [
         caminho,
         f"--remote-debugging-port={porta}",
         f"--user-data-dir={perfil}",
         "--no-first-run",
         "--no-default-browser-check",
         "--window-size=1280,900",
-        "https://www.sofascore.com/",
-    ])
+    ]
+    if os.name != "nt" or _headless_ativo():
+        if os.name != "nt":
+            cmd_nav.extend(["--headless=new", "--no-sandbox", "--disable-dev-shm-usage"])
+    cmd_nav.append("https://www.sofascore.com/")
+    proc = subprocess.Popen(cmd_nav)
     for _ in range(80):
         time.sleep(0.5)
         versao = _versao_chromium(porta)
@@ -2151,6 +2169,200 @@ def executar_coleta_campeonatos(
             pass
 
 
+def _salvar_resumo_coleta(resumo: dict) -> None:
+    try:
+        ARQUIVO_RESUMO_COLETA.parent.mkdir(parents=True, exist_ok=True)
+        ARQUIVO_RESUMO_COLETA.write_text(
+            json.dumps(resumo, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except Exception as exc:
+        logger.warning("Não foi possível salvar resumo da coleta em %s: %s", ARQUIVO_RESUMO_COLETA, exc)
+
+
+def _fmt_data_br(data_iso: str | None) -> str:
+    s = str(data_iso or "").strip()[:10]
+    if re.match(r"^\d{4}-\d{2}-\d{2}$", s):
+        a, m, d = s.split("-")
+        return f"{d}/{m}/{a}"
+    return s or "—"
+
+
+def _formatar_linha_jogo_email(j: dict) -> str:
+    data_br = _fmt_data_br(j.get("data_partida"))
+    mandante = str(j.get("mandante") or "—").strip()
+    visitante = str(j.get("visitante") or "—").strip()
+    gm = j.get("gols_mandante")
+    gv = j.get("gols_visitante")
+    placar = f"{gm}x{gv}" if gm is not None and gv is not None else "—x—"
+    return f"{data_br} | {mandante} | {placar} | {visitante}"
+
+
+def enviar_email_coleta(modo_teste: bool = False) -> int:
+    gmail_user = (os.environ.get("GMAIL_USER") or DEFAULT_EMAIL).strip()
+    email_to = (os.environ.get("EMAIL_TO") or gmail_user).strip()
+    app_password = "".join((os.environ.get("GMAIL_APP_PASSWORD") or "").split())
+
+    if not app_password:
+        logger.warning("GMAIL_APP_PASSWORD não configurado; envio de e-mail ignorado.")
+        return 0
+
+    repo = (os.environ.get("GITHUB_REPOSITORY") or "stefanordc/futebol_dados").strip()
+    run_id = (os.environ.get("GITHUB_RUN_ID") or "").strip()
+    run_url = f"https://github.com/{repo}/actions/runs/{run_id}" if run_id else ""
+    step_outcome = (os.environ.get("COLETA_STEP_OUTCOME") or "").strip().lower()
+    job_status = (os.environ.get("JOB_STATUS") or "").strip().lower()
+    agora_brt = datetime.now(BRASILIA_TZ).strftime("%d/%m/%Y %H:%M:%S (BRT)")
+
+    resumo: dict = {}
+    if ARQUIVO_RESUMO_COLETA.is_file():
+        try:
+            resumo = json.loads(ARQUIVO_RESUMO_COLETA.read_text(encoding="utf-8"))
+        except Exception:
+            resumo = {}
+
+    if modo_teste:
+        assunto = "[TESTE OK] Coleta Diária Futebol em Dados — E-mail ativo"
+        exemplos = [
+            {"data_partida": "2026-12-25", "mandante": "Flamengo", "gols_mandante": 3, "gols_visitante": 2, "visitante": "Palmeiras"},
+        ]
+        linhas_ex = [_formatar_linha_jogo_email(x) for x in exemplos]
+        corpo_txt = "\n".join([
+            "Teste de notificação da coleta diária (main.py) concluído com sucesso!",
+            f"Data/hora: {agora_brt}",
+            f"Remetente/Destino: {gmail_user} -> {email_to}",
+            "",
+            "Exemplo do formato que será enviado diariamente às 04h (Brasília):",
+            *linhas_ex,
+            *([f"\nExecução no GitHub Actions: {run_url}"] if run_url else []),
+        ])
+        corpo_html = f"""
+        <div style="font-family:Segoe UI,Arial,sans-serif;max-width:660px;margin:0 auto;color:#1f2937;">
+          <div style="background:#0f766e;color:#fff;padding:16px 20px;border-radius:10px 10px 0 0;">
+            <h2 style="margin:0;font-size:18px;">Futebol em Dados — Teste da Coleta Diária</h2>
+          </div>
+          <div style="border:1px solid #e5e7eb;border-top:none;padding:20px;border-radius:0 0 10px 10px;background:#fff;">
+            <p style="margin-top:0;"><strong>Tudo certo!</strong> O envio automático de e-mail da coleta diária (04h BRT) está funcionando.</p>
+            <p><strong>Data/hora:</strong> {html.escape(agora_brt)}</p>
+            <p><strong>Formato dos jogos inseridos:</strong><br>
+            <code>{html.escape(linhas_ex[0])}</code></p>
+            {f'<p><a href="{html.escape(run_url)}" style="display:inline-block;padding:10px 16px;background:#0f766e;color:#fff;text-decoration:none;border-radius:6px;">Ver execução no GitHub Actions</a></p>' if run_url else ''}
+          </div>
+        </div>
+        """
+    else:
+        status_res = str(resumo.get("status") or "").lower()
+        sucesso = (
+            status_res == "sucesso"
+            and step_outcome not in ("failure", "cancelled")
+            and job_status not in ("failure", "cancelled")
+        )
+        novos_jogos = int(resumo.get("novos_jogos") or 0)
+        novos_clubes = int(resumo.get("novos_clubes") or 0)
+        novos_jogadores = int(resumo.get("novos_jogadores") or 0)
+        total_banco = resumo.get("total_jogos_banco")
+        duracao_txt = _formatar_duracao(float(resumo.get("duracao_s") or 0))
+        falhas_n = int(resumo.get("falhas_count") or 0)
+        erro_msg = str(resumo.get("erro") or "").strip()
+        if not sucesso and not erro_msg:
+            erro_msg = f"Workflow finalizou com status '{step_outcome or job_status or status_res or 'erro'}'."
+        jogos_ins = resumo.get("jogos_inseridos") or []
+
+        if sucesso:
+            assunto = (
+                f"[Futebol em Dados] Coleta diária: +{novos_jogos} novo(s) jogo(s) inserido(s)"
+                if novos_jogos > 0
+                else "[Futebol em Dados] Coleta diária concluída (0 novos jogos)"
+            )
+            cor_header = "#13b27c" if novos_jogos > 0 else "#0f766e"
+            titulo_header = f"Coleta Diária Concluída — +{novos_jogos} jogo(s) novo(s)"
+        else:
+            assunto = f"[ALERTA] Coleta diária Futebol em Dados ({status_res or 'erro'}) — +{novos_jogos} jogo(s)"
+            cor_header = "#b91c1c"
+            titulo_header = "Alerta na Coleta Diária — Futebol em Dados"
+
+        linhas_jogos_txt = [_formatar_linha_jogo_email(j) for j in jogos_ins]
+        linhas_txt = [
+            f"Futebol em Dados — Relatório da Coleta Diária ({agora_brt})",
+            f"Status: {'SUCESSO' if sucesso else 'ALERTA / ERRO'}",
+            f"Novos jogos inseridos no banco: {novos_jogos}",
+            f"Novos clubes: {novos_clubes} | Novos jogadores: {novos_jogadores}",
+            *([f"Total de jogos no banco: {total_banco}"] if total_banco is not None else []),
+            f"Duração: {duracao_txt} | Falhas de coleta: {falhas_n}",
+        ]
+        if erro_msg:
+            linhas_txt.append(f"Detalhes do alerta/erro: {erro_msg}")
+        linhas_txt.append("")
+        if linhas_jogos_txt:
+            linhas_txt.append("Jogos novos inseridos (Data | Mandante | Placar | Visitante):")
+            linhas_txt.extend(linhas_jogos_txt)
+        else:
+            linhas_txt.append("Nenhum jogo novo precisou ser inserido nesta execução.")
+        if run_url:
+            linhas_txt.append(f"\nLog no GitHub Actions: {run_url}")
+        corpo_txt = "\n".join(linhas_txt)
+
+        if jogos_ins:
+            linhas_html = "".join(
+                f"<tr>"
+                f"<td style='padding:6px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(_fmt_data_br(j.get('data_partida')))}</td>"
+                f"<td style='padding:6px 10px;border-bottom:1px solid #e5e7eb;font-weight:600;'>{html.escape(str(j.get('mandante') or '—'))}</td>"
+                f"<td style='padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:center;font-weight:700;white-space:nowrap;'>{html.escape(str(j.get('gols_mandante') if j.get('gols_mandante') is not None else '—'))}x{html.escape(str(j.get('gols_visitante') if j.get('gols_visitante') is not None else '—'))}</td>"
+                f"<td style='padding:6px 10px;border-bottom:1px solid #e5e7eb;font-weight:600;'>{html.escape(str(j.get('visitante') or '—'))}</td>"
+                f"</tr>"
+                for j in jogos_ins
+            )
+            bloco_jogos_html = (
+                "<h3 style='margin:16px 0 8px;font-size:15px;'>Jogos novos inseridos</h3>"
+                "<table style='width:100%;border-collapse:collapse;font-size:13px;'>"
+                "<thead><tr style='background:#f3f4f6;'>"
+                "<th style='padding:8px 10px;text-align:left;'>Data</th>"
+                "<th style='padding:8px 10px;text-align:left;'>Mandante</th>"
+                "<th style='padding:8px 10px;text-align:center;'>Placar</th>"
+                "<th style='padding:8px 10px;text-align:left;'>Visitante</th>"
+                "</tr></thead><tbody>"
+                f"{linhas_html}</tbody></table>"
+                "<div style='margin-top:12px;padding:10px 12px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;font-family:Consolas,monospace;font-size:12px;white-space:pre-line;'>"
+                f"{html.escape(chr(10).join(linhas_jogos_txt))}</div>"
+            )
+        else:
+            bloco_jogos_html = "<p style='color:#4b5563;'>Nenhum jogo novo foi inserido no banco nesta execução.</p>"
+
+        corpo_html = f"""
+        <div style="font-family:Segoe UI,Arial,sans-serif;max-width:700px;margin:0 auto;color:#1f2937;">
+          <div style="background:{cor_header};color:#fff;padding:16px 20px;border-radius:10px 10px 0 0;">
+            <h2 style="margin:0;font-size:18px;">{html.escape(titulo_header)}</h2>
+          </div>
+          <div style="border:1px solid #e5e7eb;border-top:none;padding:20px;border-radius:0 0 10px 10px;background:#fff;">
+            <p style="margin-top:0;">
+              <strong>Data/hora:</strong> {html.escape(agora_brt)}<br>
+              <strong>Novos jogos inseridos:</strong> {novos_jogos}<br>
+              <strong>Novos clubes / jogadores:</strong> +{novos_clubes} clubes · +{novos_jogadores} jogadores<br>
+              {f'<strong>Total no banco:</strong> {int(total_banco):,} jogos<br>'.replace(',', '.') if total_banco is not None else ''}
+              <strong>Duração:</strong> {html.escape(duracao_txt)} · <strong>Falhas:</strong> {falhas_n}
+            </p>
+            {f"<p style='color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;padding:10px 12px;border-radius:6px;'><strong>Detalhes:</strong> {html.escape(erro_msg)}</p>" if erro_msg else ""}
+            {bloco_jogos_html}
+            {f'<p style="margin-top:18px;"><a href="{html.escape(run_url)}" style="display:inline-block;padding:10px 16px;background:{cor_header};color:#fff;text-decoration:none;border-radius:6px;">Ver log no GitHub Actions</a></p>' if run_url else ''}
+          </div>
+        </div>
+        """
+
+    msg = EmailMessage()
+    msg["Subject"] = assunto
+    msg["From"] = gmail_user
+    msg["To"] = email_to
+    msg.set_content(corpo_txt)
+    msg.add_alternative(corpo_html, subtype="html")
+
+    ctx = ssl.create_default_context()
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ctx, timeout=30) as smtp:
+        smtp.login(gmail_user, app_password)
+        smtp.send_message(msg)
+    logger.info("E-mail de relatório da coleta enviado para %s (%s).", email_to, assunto)
+    return 0
+
+
 def _executar_coleta_campeonatos_protegido(
     caminho_campeonatos: Path,
     caminho_clubes: Path,
@@ -2166,10 +2378,26 @@ def _executar_coleta_campeonatos_protegido(
     limpar_banco: bool,
 ):
     t_global = time.monotonic()
+    inicio_brt = datetime.now(BRASILIA_TZ).strftime("%d/%m/%Y %H:%M:%S (BRT)")
+    jogos_inseridos_detalhe: list[dict] = []
+    erro_fatal_msg = ""
 
     tarefas = carregar_campeonatos(caminho_campeonatos, filtro_torneios=filtro_torneios)
     if not tarefas:
         logger.warning("Nenhuma temporada selecionada para coleta. Encerrando.")
+        _salvar_resumo_coleta({
+            "status": "sucesso",
+            "inicio_brt": inicio_brt,
+            "fim_brt": datetime.now(BRASILIA_TZ).strftime("%d/%m/%Y %H:%M:%S (BRT)"),
+            "duracao_s": round(time.monotonic() - t_global, 2),
+            "novos_jogos": 0,
+            "novos_clubes": 0,
+            "novos_jogadores": 0,
+            "total_jogos_banco": None,
+            "falhas_count": 0,
+            "jogos_inseridos": [],
+            "erro": "Nenhuma temporada selecionada para coleta.",
+        })
         return
 
     clubes_map = carregar_mapa_clubes(caminho_clubes)
@@ -2339,12 +2567,37 @@ def _executar_coleta_campeonatos_protegido(
 
             if novos_temporada:
                 t_bq = time.monotonic()
+                ids_antes_lote = set(estado["ids_jogos"])
                 ins_j, ins_c, ins_jg = bq.persistir_lote_coletado(estado, novos_temporada)
                 dur_bq = time.monotonic() - t_bq
                 tempo_gravacao_bq_total += dur_bq
                 total_novos_jogos += ins_j
                 total_novos_clubes += ins_c
                 total_novos_jogadores += ins_jg
+
+                clubes_estado = estado.get("clubes") or {}
+                for reg in novos_temporada:
+                    jid_reg = reg.get("id_jogo")
+                    if jid_reg is None:
+                        continue
+                    jid_int = int(jid_reg)
+                    if jid_int not in ids_antes_lote and jid_int in estado["ids_jogos"]:
+                        ids_antes_lote.add(jid_int)
+                        p = reg.get("partida") or {}
+                        id_m = p.get("id_mandante")
+                        id_v = p.get("id_visitante")
+                        mand = (clubes_estado.get(int(id_m), {}).get("clube") if id_m is not None else None) or p.get("mandante")
+                        vis = (clubes_estado.get(int(id_v), {}).get("clube") if id_v is not None else None) or p.get("visitante")
+                        jogos_inseridos_detalhe.append({
+                            "id_jogo": jid_int,
+                            "data_partida": str(p.get("data_partida") or ""),
+                            "campeonato": str(p.get("campeonato") or tarefa.get("campeonato") or ""),
+                            "mandante": str(mand or ""),
+                            "gols_mandante": p.get("gols_mandante"),
+                            "gols_visitante": p.get("gols_visitante"),
+                            "visitante": str(vis or ""),
+                        })
+
                 logger.info(
                     "  Temporada gravada no MotherDuck (%s.%s): +%d jogos, +%d clubes, +%d jogadores | Acumulado: %d jogos, %d clubes, %d jogadores (%.1fs).",
                     bq.project_id, bq.dataset_id, ins_j, ins_c, ins_jg,
@@ -2364,6 +2617,21 @@ def _executar_coleta_campeonatos_protegido(
         total_throttles = cliente.total_throttles
         conc_final = cliente.concorrencia_atual
         cliente.close()
+
+    jogos_inseridos_detalhe.sort(key=lambda j: (j.get("data_partida") or "", j.get("mandante") or ""))
+    _salvar_resumo_coleta({
+        "status": "bloqueado" if bloqueado else "sucesso",
+        "inicio_brt": inicio_brt,
+        "fim_brt": datetime.now(BRASILIA_TZ).strftime("%d/%m/%Y %H:%M:%S (BRT)"),
+        "duracao_s": round(time.monotonic() - t_global, 2),
+        "novos_jogos": total_novos_jogos,
+        "novos_clubes": total_novos_clubes,
+        "novos_jogadores": total_novos_jogadores,
+        "total_jogos_banco": len(estado["ids_jogos"]),
+        "falhas_count": len(falhas),
+        "jogos_inseridos": jogos_inseridos_detalhe,
+        "erro": "Coleta interrompida por bloqueio 403/429 do Sofascore." if bloqueado else erro_fatal_msg,
+    })
 
     logar_resumo_execucao(
         bq=bq,
@@ -2415,7 +2683,15 @@ if __name__ == "__main__":
     parser.add_argument("--limite-por-temporada", type=int, default=None, help="Opcional: limita a N jogos novos por temporada")
     parser.add_argument("--limpar-banco", action="store_true", help="Apaga os dados das tabelas de jogos/clubes/jogadores/stats no BigQuery antes de começar (mantém continentes e paises)")
     parser.add_argument("--revisar-encerradas", action="store_true", help="Redescobre também as temporadas antigas já marcadas como completas")
+    parser.add_argument("--enviar-email", action="store_true", help="Envia o e-mail de relatório da última execução salva")
+    parser.add_argument("--testar-email", action="store_true", help="Envia um e-mail de teste rápido para validar o SMTP")
     args = parser.parse_args()
+
+    if args.testar_email:
+        raise SystemExit(enviar_email_coleta(modo_teste=True))
+    if args.enviar_email:
+        raise SystemExit(enviar_email_coleta(modo_teste=False))
+
     if args.revisar_encerradas:
         ARQUIVO_TEMPORADAS_ENCERRADAS.unlink(missing_ok=True)
 
@@ -2438,8 +2714,27 @@ if __name__ == "__main__":
             limite_por_temporada=args.limite_por_temporada,
             limpar_banco=args.limpar_banco,
         )
+    except Exception as exc:
+        _salvar_resumo_coleta({
+            "status": "erro",
+            "inicio_brt": datetime.now(BRASILIA_TZ).strftime("%d/%m/%Y %H:%M:%S (BRT)"),
+            "fim_brt": datetime.now(BRASILIA_TZ).strftime("%d/%m/%Y %H:%M:%S (BRT)"),
+            "duracao_s": 0.0,
+            "novos_jogos": 0,
+            "novos_clubes": 0,
+            "novos_jogadores": 0,
+            "total_jogos_banco": None,
+            "falhas_count": 1,
+            "jogos_inseridos": [],
+            "erro": f"{type(exc).__name__}: {exc}",
+        })
+        raise
     finally:
-        import winsound
+        if os.name == "nt":
+            try:
+                import winsound
 
-        # Bipe de 1000 Hz por 500 ms
-        winsound.Beep(1000, 500)
+                # Bipe de 1000 Hz por 500 ms
+                winsound.Beep(1000, 500)
+            except Exception:
+                pass

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from teste_pode_apagar import (
+from main import (
     ARQUIVO_CAMPEONATOS_PADRAO,
     BASE_URL,
     ClienteSofascoreTurbo,

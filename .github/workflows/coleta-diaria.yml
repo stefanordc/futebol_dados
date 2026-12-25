@@ -1,0 +1,104 @@
+name: "Coleta Diária de Jogos (main.py)"
+
+on:
+  schedule:
+    # 07:00 UTC = 04:00 Horário de Brasília (BRT, UTC-3) todos os dias
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+    inputs:
+      somente_teste_email:
+        description: "Apenas testar envio de e-mail (pula coleta de jogos)"
+        required: false
+        default: false
+        type: boolean
+      torneios:
+        description: "Opcional: IDs de torneios separados por vírgula (vazio = todos)"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: coleta-diaria-futebol
+  cancel-in-progress: false
+
+jobs:
+  coletar:
+    name: Coletar jogos novos e enviar relatório por e-mail
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Configurar Google Chrome
+        if: ${{ inputs.somente_teste_email != true }}
+        uses: browser-actions/setup-chrome@v1
+        id: chrome
+
+      - name: Instalar dependências Python
+        if: ${{ inputs.somente_teste_email != true }}
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install setuptools selenium undetected-chromedriver webdriver-manager duckdb pyarrow httpx
+
+      - name: Executar coleta diária (main.py)
+        id: coleta_step
+        if: ${{ inputs.somente_teste_email != true }}
+        env:
+          MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
+          MOTHERDUCK_DB: "futebol"
+          SOFASCORE_MODO: "uc"
+          SOFASCORE_HEADLESS: "1"
+          PYTHONUNBUFFERED: "1"
+          TORNEIOS_INPUT: ${{ inputs.torneios }}
+        run: |
+          if [ -z "$MOTHERDUCK_TOKEN" ]; then
+            echo "::error::Secret MOTHERDUCK_TOKEN não configurado em Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          CHROME_VER=$(google-chrome --version | grep -oE '[0-9]+' | head -n 1 || true)
+          if [ -n "$CHROME_VER" ]; then
+            export CHROME_VERSION_MAIN="$CHROME_VER"
+            echo "Chrome principal detectado: $CHROME_VERSION_MAIN"
+          fi
+          if [ -n "$TORNEIOS_INPUT" ]; then
+            python -u main.py --torneios "$TORNEIOS_INPUT"
+          else
+            python -u main.py
+          fi
+
+      - name: Enviar e-mail com resumo dos jogos inseridos
+        if: always()
+        env:
+          GMAIL_USER: "stefanobrunofaria@gmail.com"
+          EMAIL_TO: "stefanobrunofaria@gmail.com"
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          COLETA_STEP_OUTCOME: ${{ steps.coleta_step.outcome }}
+          JOB_STATUS: ${{ job.status }}
+          SOMENTE_TESTE_EMAIL: ${{ inputs.somente_teste_email }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          if [ -z "$GMAIL_APP_PASSWORD" ]; then
+            echo "::warning::Secret GMAIL_APP_PASSWORD não configurado — notificação por e-mail ignorada."
+            exit 0
+          fi
+          if [ "$SOMENTE_TESTE_EMAIL" = "true" ]; then
+            python -u main.py --testar-email
+          else
+            python -u main.py --enviar-email
+          fi
+
+      - name: Salvar resumo da coleta como artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coleta-diaria-resumo
+          path: backups_logs/coleta_diaria_resumo.json
+          retention-days: 14
+          if-no-files-found: ignore

@@ -23,6 +23,7 @@ configurar_rclone_drive.sh
 dados_fisicos.py
 dados_fotmob.py
 jogos.py
+main.py
 minutos_gols.py
 sincronizar_calendario_fotmob.py
 sync_postgres_to_bigquery.py
