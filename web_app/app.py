@@ -9,7 +9,9 @@ Backend FastAPI conectado diretamente ao BigQuery (`futebol-515411.futebol`) com
 from __future__ import annotations
 
 import logging
+import os
 import re
+import tempfile
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -33,8 +35,13 @@ logger = logging.getLogger("scoutmatch_app")
 DIR = Path(__file__).resolve().parent
 TEMPLATES = DIR / "templates"
 STATIC = DIR / "static"
-IMG_CACHE_DIR = DIR / ".img_cache"
-IMG_CACHE_DIR.mkdir(exist_ok=True)
+IS_VERCEL = bool(os.environ.get("VERCEL"))
+IMG_CACHE_DIR = (
+    Path(tempfile.gettempdir()) / "futebolemdados_img_cache"
+    if IS_VERCEL
+    else DIR / ".img_cache"
+)
+IMG_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 _IMG_SEM = threading.Semaphore(6)
 _IMG_LOCKS_GUARD = threading.Lock()
@@ -79,7 +86,8 @@ def _preaquecer_cache_bg() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    _preaquecer_cache_bg()
+    if not IS_VERCEL:
+        _preaquecer_cache_bg()
     yield
     try:
         _IMG_HTTP.close()

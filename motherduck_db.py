@@ -22,7 +22,10 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
-import pyarrow as pa
+try:
+    import pyarrow as pa
+except ImportError:
+    pa = None  # type: ignore[assignment]
 
 from bigquery_db import (
     CONTINENTES_SEED,
@@ -206,7 +209,20 @@ class MotherDuckClient:
                     raise RuntimeError(
                         "MOTHERDUCK_TOKEN não encontrado no ambiente nem no .env."
                     )
-                con = duckdb.connect("md:")
+                if os.environ.get("VERCEL"):
+                    os.environ["HOME"] = "/tmp"
+                    Path("/tmp/.duckdb_ext").mkdir(parents=True, exist_ok=True)
+                    Path("/tmp/.duckdb_tmp").mkdir(parents=True, exist_ok=True)
+                    con = duckdb.connect(
+                        "md:",
+                        config={
+                            "home_directory": "/tmp",
+                            "extension_directory": "/tmp/.duckdb_ext",
+                            "temp_directory": "/tmp/.duckdb_tmp",
+                        },
+                    )
+                else:
+                    con = duckdb.connect("md:")
                 con.execute(f'CREATE DATABASE IF NOT EXISTS "{self.dataset_id}"')
                 con.execute(f'USE "{self.dataset_id}"')
             try:

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/index.py": {
+      "maxDuration": 60,
+      "includeFiles": "{motherduck_db.py,bigquery_db.py,web_app/app.py,web_app/db.py,web_app/queries_bq.py,web_app/analytics_*.py,web_app/data/**,web_app/templates/**,web_app/static/**}"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api/index.py"
+    }
+  ]
+}

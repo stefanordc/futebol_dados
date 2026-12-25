@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pickle
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -22,8 +24,13 @@ from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DIR = Path(__file__).resolve().parent
-BQ_CACHE_DIR = WEB_DIR / ".bq_cache"
-BQ_CACHE_DIR.mkdir(exist_ok=True)
+IS_VERCEL = bool(os.environ.get("VERCEL"))
+BQ_CACHE_DIR = (
+    Path(tempfile.gettempdir()) / "futebolemdados_bq_cache"
+    if IS_VERCEL
+    else WEB_DIR / ".bq_cache"
+)
+BQ_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
