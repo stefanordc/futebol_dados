@@ -1,4 +1,4 @@
-/* ScoutMatch — Campeonatos & Divisões */
+/* Futebol em Dados — Campeonatos & Divisões */
 import { esc, fmtInt, fmtDate, logoLiga } from './ui.js';
 
 const root = document.getElementById('conteudo');

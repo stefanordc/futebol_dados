@@ -1,4 +1,4 @@
-/* ScoutMatch — Perfil Completo do Técnico (Carreira, Formações Táticas, Clean Sheets/Goals & Estatísticas Coletivas) */
+/* Futebol em Dados — Perfil Completo do Técnico (Carreira, Formações Táticas, Clean Sheets/Goals & Estatísticas Coletivas) */
 import {
   esc, fmtNum, fmtInt, fmtDate, ratingClass,
   avatarJogador, escudoClube, logoLiga, bandeiraPais
@@ -72,7 +72,7 @@ function render(data) {
     clubeAtivo ? (opcoesClubes.find(c => String(c.id_clube) === String(clubeAtivo))?.clube || 'Clube filtrado') : 'Todos os clubes',
   ].join(' · ');
 
-  document.title = `${p.nome_tecnico} | ScoutMatch`;
+  document.title = `${p.nome_tecnico} | Futebol em Dados`;
 
   root.innerHTML = `
     <!-- CABEÇALHO DO TÉCNICO -->

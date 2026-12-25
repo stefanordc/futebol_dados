@@ -1,4 +1,4 @@
-/* ScoutMatch — Comparador de Atletas (Head-to-Head) */
+/* Futebol em Dados — Comparador de Atletas (Head-to-Head) */
 import {
   esc, fmtNum, fmtInt, fmtMoney, ratingClass,
   avatarJogador, escudoClube, badgeIdade, svgRadar, svgCurvaProjecao

@@ -1,4 +1,4 @@
-/* ScoutMatch — Raio-X da Partida */
+/* Futebol em Dados — Raio-X da Partida */
 import {
   esc, fmtNum, fmtDate, ratingClass,
   avatarJogador, escudoClube, logoLiga, badgeIdade,
@@ -74,7 +74,7 @@ function renderTabelaTime(titulo, escudo, jogadores) {
 
 function render(data) {
   const j = data.jogo;
-  document.title = `${j.mandante} ${j.gols_mandante ?? ''}×${j.gols_visitante ?? ''} ${j.visitante} | ScoutMatch`;
+  document.title = `${j.mandante} ${j.gols_mandante ?? ''}×${j.gols_visitante ?? ''} ${j.visitante} | Futebol em Dados`;
 
   const periodos = [...new Set((data.coletivas || []).map(c => c.periodo).filter(Boolean))];
   if (periodos.length && !periodos.includes(periodoAtivo)) periodoAtivo = periodos[0];

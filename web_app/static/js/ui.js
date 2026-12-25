@@ -1,4 +1,4 @@
-/* ScoutMatch — Componentes compartilhados (fotos, escudos, radar SVG, projeção SVG, shotmap SofaScore SVG) */
+/* Futebol em Dados — Componentes compartilhados (fotos, escudos, radar SVG, projeção SVG, shotmap SofaScore SVG) */
 
 export const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 

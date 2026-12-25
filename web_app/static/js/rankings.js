@@ -1,4 +1,4 @@
-/* ScoutMatch — Página Rankings (Todas as métricas Coletivas & Individuais · 20 linhas/página) */
+/* Futebol em Dados — Página Rankings (Todas as métricas Coletivas & Individuais · 20 linhas/página) */
 import {
   esc, fmtNum, fmtInt, fmtMoney, ratingClass,
   avatarJogador, escudoClube, badgeIdade

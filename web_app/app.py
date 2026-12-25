@@ -1,4 +1,4 @@
-"""ScoutMatch — Web App de Análise de Dados, Desempenho & Projeção de Jovens Talentos.
+"""Futebol em Dados — Web App de Análise de Dados, Desempenho & Projeção de Jovens Talentos.
 
 Backend FastAPI conectado diretamente ao BigQuery (`futebol-515411.futebol`) com:
   - Pré-aquecimento em segundo plano ao iniciar o servidor
@@ -87,7 +87,7 @@ async def lifespan(_app: FastAPI):
         pass
 
 
-app = FastAPI(title="ScoutMatch — Talentos & Desempenho", version="2.1.0", lifespan=lifespan)
+app = FastAPI(title="Futebol em Dados — Talentos & Desempenho", version="2.1.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
@@ -224,6 +224,14 @@ def api_imagem_proxy(tipo: str, entity_id: int):
 # =============================================================================
 # PÁGINAS HTML
 # =============================================================================
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon_ico():
+    ico = STATIC / "img" / "favicon.ico"
+    if ico.is_file():
+        return FileResponse(ico, media_type="image/x-icon")
+    return FileResponse(STATIC / "img" / "favicon.png", media_type="image/png")
+
 
 @app.get("/")
 def pagina_talentos():

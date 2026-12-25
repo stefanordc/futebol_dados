@@ -1,4 +1,4 @@
-/* ScoutMatch — Shell de navegação (BigQuery: futebol-515411.futebol) */
+/* Futebol em Dados — Shell de navegação */
 (() => {
   'use strict';
   if (window.__dfShell) return;
@@ -98,9 +98,9 @@
   sideMount.innerHTML = `
     <div class="df-mobile-backdrop" id="df-backdrop" hidden></div>
     <aside class="df-sidebar-nav" id="df-sidebar" aria-label="Navegação principal">
-      <a href="/" class="df-brand" aria-label="ScoutMatch — início">
-        <span class="df-brand-icon">SM</span>
-        <span class="df-brand-label">SCOUT<span>MATCH</span></span>
+      <a href="/" class="df-brand" aria-label="Futebol em Dados — início">
+        <img class="df-brand-logo" src="/static/img/logo-mark.png?v=fd-v1" alt="Futebol em Dados" width="42" height="42" data-df-improved="1">
+        <span class="df-brand-label">FUTEBOL<span>EM DADOS</span></span>
       </a>
       <div class="df-side-caption">SCOUTING & DADOS</div>
       <nav class="df-nav-list" aria-label="Páginas">
@@ -110,7 +110,7 @@
       </nav>
       <div class="df-sidebar-bottom">
         <button id="df-pin" class="df-nav-item df-pin-btn" type="button" title="Fixar menu" aria-pressed="false">${icon('pin', 20)}<span class="df-nav-name">Fixar menu</span></button>
-        <div class="df-product-note">BIGQUERY · FUTEBOL-515411</div>
+        <div class="df-product-note">FUTEBOL EM DADOS</div>
       </div>
     </aside>`;
 
@@ -245,8 +245,8 @@
       const applyFallback = () => {
         if (!img.isConnected || img.dataset.dfError) return;
         img.dataset.dfError = '1';
-        const alt = (img.getAttribute('alt') || 'SM').trim();
-        const label = alt.split(/\s+/).slice(0, 2).map(x => x[0] || '').join('').toUpperCase().slice(0, 2) || 'SM';
+        const alt = (img.getAttribute('alt') || 'FD').trim();
+        const label = alt.split(/\s+/).slice(0, 2).map(x => x[0] || '').join('').toUpperCase().slice(0, 2) || 'FD';
         const span = document.createElement('span');
         const isAvatar = img.classList.contains('sm-avatar');
         const cls = [...img.classList].filter(c => c.startsWith('sm-avatar-') || c.startsWith('sm-crest-')).join(' ');

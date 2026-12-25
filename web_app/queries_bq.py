@@ -6,6 +6,7 @@ import json
 import re
 from datetime import date
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 import analytics_talentos
@@ -1604,8 +1605,13 @@ def detalhe_clube(id_clube: int, temporada: str | None = None) -> dict[str, Any]
     clube["url_escudo"] = db.img_clube(clube["id_clube"])
 
     temporadas = [r["temporada"] for r in par_meta["temps"] if r.get("temporada")]
-    temp_ativa = temporada if temporada in temporadas else (temporadas[0] if temporadas else None)
-    filtro_temp = f" AND j.temporada = {db.sql_str(temp_ativa)}" if temp_ativa else ""
+    todas_temps = (temporada or "").strip().lower() in ("todas", "__todas__", "all")
+    if todas_temps:
+        temp_ativa = "todas"
+        filtro_temp = ""
+    else:
+        temp_ativa = temporada if temporada in temporadas else (temporadas[0] if temporadas else None)
+        filtro_temp = f" AND j.temporada = {db.sql_str(temp_ativa)}" if temp_ativa else ""
 
     par_dados = db.run_parallel({
         "resumo": lambda: db.query(f"""
@@ -1626,19 +1632,35 @@ def detalhe_clube(id_clube: int, temporada: str | None = None) -> dict[str, Any]
               COUNT(*) FILTER (WHERE jc.gp > jc.gc) AS vitorias,
               COUNT(*) FILTER (WHERE jc.gp = jc.gc) AS empates,
               COUNT(*) FILTER (WHERE jc.gp < jc.gc) AS derrotas,
+              COUNT(*) FILTER (WHERE jc.gc = 0) AS jogos_sem_sofrer_gol,
               SUM(COALESCE(jc.gp, 0)) AS gols_pro,
               SUM(COALESCE(jc.gc, 0)) AS gols_contra,
               ROUND(AVG(ec.rating), 2) AS rating_medio,
               ROUND(AVG(ec.posse_bola_pct), 1) AS posse_media,
               ROUND(AVG(ec.xg), 2) AS xg_jogo,
               ROUND(AVG(ec.total_finalizacoes), 1) AS finalizacoes_jogo,
+              ROUND(AVG(ec.finalizacoes_no_gol), 1) AS finalizacoes_no_gol_jogo,
+              ROUND(AVG(ec.grandes_chances_criadas), 1) AS grandes_chances_jogo,
+              ROUND(AVG(ec.toques_area_adversaria), 1) AS toques_area_jogo,
+              ROUND(AVG(ec.escanteios), 1) AS escanteios_jogo,
+              ROUND(AVG(ec.dribles_certos), 1) AS dribles_certos_jogo,
+              ROUND(AVG(ec.total_passes), 0) AS total_passes_jogo,
               ROUND(AVG(ec.passes_certos), 0) AS passes_certos_jogo,
+              ROUND(AVG(ec.passes_campo_adversario), 0) AS passes_campo_adv_jogo,
+              ROUND(AVG(ec.duelos_ganhos_pct), 1) AS duelos_ganhos_pct,
               ROUND(AVG(ec.desarmes), 1) AS desarmes_jogo,
+              ROUND(AVG(ec.interceptacoes), 1) AS interceptacoes_jogo,
+              ROUND(AVG(ec.recuperacoes_bola), 1) AS recuperacoes_jogo,
+              ROUND(AVG(ec.cortes), 1) AS cortes_jogo,
+              ROUND(AVG(ec.defesas_goleiro), 1) AS defesas_goleiro_jogo,
+              ROUND(AVG(ec.faltas_cometidas), 1) AS faltas_cometidas_jogo,
+              SUM(COALESCE(ec.cartoes_amarelos, 0)) AS cartoes_amarelos,
+              SUM(COALESCE(ec.cartoes_vermelhos, 0)) AS cartoes_vermelhos,
               ROUND(AVG(ec.distancia_percorrida_km), 1) AS km_jogo,
               ROUND(AVG(ec.sprints), 0) AS sprints_jogo
             FROM jogos_cl jc
             LEFT JOIN {t_ec} ec ON ec.id_jogo = jc.id_jogo AND ec.id_clube = {db.sql_int(id_clube)} AND ec.periodo = 'Completo'
-        """, cache_key=f"cl_resumo_{id_clube}_{temp_ativa}"),
+        """, cache_key=f"cl_resumo_v2_{id_clube}_{temp_ativa}"),
         "elenco": lambda: db.query(f"""
             SELECT
               ej.id_jogador,
@@ -1681,7 +1703,7 @@ def detalhe_clube(id_clube: int, temporada: str | None = None) -> dict[str, Any]
     try:
         import analytics_rankings_fisico
         av_list = analytics_rankings_fisico.obter_metricas_coletivas_avancadas(
-            temporada=temp_ativa,
+            temporada=(None if todas_temps else temp_ativa),
             clube_id=id_clube,
         )
         if av_list:
@@ -1715,6 +1737,50 @@ def detalhe_clube(id_clube: int, temporada: str | None = None) -> dict[str, Any]
     resumo["pct_min_sub23"] = round((min_sub23 / total_min_clube) * 100.0, 1)
     idades_validas = [e["idade"] for e in elenco_rows if e.get("idade") is not None]
     resumo["idade_media_elenco"] = round(sum(idades_validas) / len(idades_validas), 1) if idades_validas else None
+
+    # Score do clube: mediana (robusta contra outliers de reservas/promessas com poucos minutos) + média para referência
+    scores_validos = [
+        float(e["score_atual"])
+        for e in elenco_rows
+        if e.get("score_atual") is not None and float(e["score_atual"]) > 0
+    ]
+    pots_validos = [
+        float(e["potencial"])
+        for e in elenco_rows
+        if e.get("potencial") is not None and float(e["potencial"]) > 0
+    ]
+    if scores_validos:
+        resumo["score_atual"] = round(float(median(scores_validos)), 1)
+        resumo["score_atual_media"] = round(sum(scores_validos) / len(scores_validos), 1)
+        resumo["qtd_atletas_score"] = len(scores_validos)
+        resumo["score_metodo"] = "mediana"
+    else:
+        resumo["score_atual"] = None
+        resumo["score_atual_media"] = None
+        resumo["qtd_atletas_score"] = 0
+        resumo["score_metodo"] = "mediana"
+
+    if pots_validos:
+        resumo["potencial"] = round(float(median(pots_validos)), 1)
+        resumo["potencial_media"] = round(sum(pots_validos) / len(pots_validos), 1)
+    else:
+        resumo["potencial"] = None
+        resumo["potencial_media"] = None
+
+    ref_tier = resumo["potencial"] if resumo["potencial"] is not None else resumo["score_atual"]
+    if ref_tier is not None:
+        if ref_tier >= 65.0:
+            resumo["tier"] = {"codigo": "elite", "label": "Elenco de Elite", "cor": "#4ad7a0"}
+        elif ref_tier >= 60.0:
+            resumo["tier"] = {"codigo": "internacional", "label": "Alto Nível Internacional", "cor": "#ff762e"}
+        elif ref_tier >= 54.0:
+            resumo["tier"] = {"codigo": "primeira", "label": "Força de 1ª Divisão", "cor": "#75bef5"}
+        elif ref_tier >= 48.0:
+            resumo["tier"] = {"codigo": "rotacao", "label": "Elenco Competitivo", "cor": "#bba0ff"}
+        else:
+            resumo["tier"] = {"codigo": "base", "label": "Elenco em Formação", "cor": "#98a7ba"}
+    else:
+        resumo["tier"] = None
 
     jogos_clube = par_dados["jogos"]
     for jg in jogos_clube:

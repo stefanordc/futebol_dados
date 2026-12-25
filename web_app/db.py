@@ -1,4 +1,4 @@
-"""Camada de acesso ao MotherDuck / DuckDB para o Web App ScoutMatch.
+"""Camada de acesso ao MotherDuck / DuckDB para o Web App Futebol em Dados.
 
 Recursos de performance:
   - Cache em 2 níveis (memória + disco binário rápido `.pkl` em `.bq_cache/`, TTL 24h)

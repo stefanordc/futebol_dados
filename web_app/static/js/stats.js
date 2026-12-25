@@ -1,4 +1,4 @@
-/* ScoutMatch — Laboratório de Estatísticas (Atletas, Clubes & Técnicos)
+/* Futebol em Dados — Laboratório de Estatísticas (Atletas, Clubes & Técnicos)
  * Ordenação clicável em todos os cabeçalhos (maior→menor e menor→maior) + filtros dedicados por aba.
  */
 import {

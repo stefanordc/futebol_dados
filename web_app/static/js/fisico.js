@@ -1,4 +1,4 @@
-/* ScoutMatch — Inteligência de Dados Físicos (Correlação Corrida × Vitória + Zonas Individuais) */
+/* Futebol em Dados — Inteligência de Dados Físicos (Correlação Corrida × Vitória + Zonas Individuais) */
 import {
   esc, fmtNum, fmtInt,
   avatarJogador, escudoClube, logoLiga, badgeIdade

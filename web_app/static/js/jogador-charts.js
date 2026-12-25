@@ -1,4 +1,4 @@
-/* ScoutMatch — Motor de Gráficos Interativos e Animados (Apache ECharts 5) para o Perfil do Jogador
+/* Futebol em Dados — Motor de Gráficos Interativos e Animados (Apache ECharts 5) para o Perfil do Jogador
  * Cobre os 4 gráficos de linhas solicitados + 100% das estatísticas coletadas em estatisticas_jogadores e finalizacoes.
  */
 import { fmtNum, fmtInt, fmtDate } from './ui.js';

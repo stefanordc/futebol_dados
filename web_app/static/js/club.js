@@ -1,8 +1,9 @@
-/* ScoutMatch — Perfil do Clube (Escudo, Elenco com Fotos & Projeção de Jovens) */
+/* Futebol em Dados — Perfil do Clube (Escudo, Elenco com Fotos & Projeção de Jovens) */
 import {
   esc, fmtNum, fmtInt, fmtMoney, fmtDate, ratingClass,
   avatarJogador, escudoClube, badgeIdade, montarEditorNome
 } from './ui.js';
+import { abrirGeradorPublicacao } from './publicacao.js';
 
 const root = document.getElementById('conteudo');
 const idClube = Number(location.pathname.split('/').filter(Boolean).pop());
@@ -12,7 +13,7 @@ let filtroElenco = 'todos';
 function render(data) {
   const c = data.clube;
   const r = data.resumo || {};
-  document.title = `${c.clube} | ScoutMatch`;
+  document.title = `${c.clube} | Futebol em Dados`;
 
   const elencoAll = data.elenco || [];
   const elenco = filtroElenco === 'sub21'
@@ -21,12 +22,16 @@ function render(data) {
     ? elencoAll.filter(e => e.idade != null && e.idade <= 25)
     : elencoAll;
 
+  const corTier = r.tier?.cor || '#4ad7a0';
+  const temScore = r.score_atual != null;
+
   root.innerHTML = `
     <section class="sm-hero-player">
       <div class="sm-hero-left">
         ${escudoClube(c.url_escudo, c.clube, 'xl')}
         <div class="sm-hero-title">
-          <div style="display:flex;gap:8px;margin-bottom:4px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:4px;">
+            ${r.tier ? `<span class="sm-tier-pill" style="color:${corTier}">${esc(r.tier.label)}</span>` : ''}
             <span class="df-count">${esc(r.campeonato || 'Clube')} · ${r.divisao || 1}ª Div.</span>
             <span class="df-count">${esc(c.pais || '')}</span>
           </div>
@@ -37,7 +42,27 @@ function render(data) {
         </div>
       </div>
 
-      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+      <div class="sm-hero-right">
+        ${temScore ? `
+          <div class="sm-hero-gauges">
+            <div class="sm-gauge-box" title="Mediana do Score Atual de ${r.qtd_atletas_score || 0} atletas do elenco (Média: ${r.score_atual_media != null ? fmtNum(r.score_atual_media, 1) : '—'})">
+              <span>Score Atual</span>
+              <strong>${fmtNum(r.score_atual, 1)}</strong>
+              <small>Mediana · ${r.qtd_atletas_score || 0} atletas</small>
+            </div>
+            <div class="sm-gauge-box" style="border-color:${corTier}" title="Mediana do Teto Projetado do elenco (Média: ${r.potencial_media != null ? fmtNum(r.potencial_media, 1) : '—'})">
+              <span>Teto Projetado</span>
+              <strong style="color:${corTier}">${r.potencial != null ? fmtNum(r.potencial, 1) : '—'}</strong>
+              <small>Média ${r.score_atual_media != null ? fmtNum(r.score_atual_media, 1) : '—'} · Elenco</small>
+            </div>
+          </div>` : ''}
+        <button type="button" class="sm-pub-btn" id="sm-gerar-publicacao">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z"/></svg>
+          Gerar publicação
+        </button>
+      </div>
+
+      <div class="sm-hero-seasons">
         ${(data.temporadas || []).map(t => `<button type="button" class="df-pill ${data.temporada === t ? 'active' : ''}" data-temp="${esc(t)}">${esc(t)}</button>`).join('')}
       </div>
     </section>
@@ -130,8 +155,16 @@ function render(data) {
     rotulo: 'nome do clube',
     onSalvo: novo => {
       c.clube = novo;
-      document.title = `${novo} | ScoutMatch`;
+      document.title = `${novo} | Futebol em Dados`;
     },
+  });
+
+  root.querySelector('#sm-gerar-publicacao')?.addEventListener('click', () => {
+    abrirGeradorPublicacao({
+      tipo: 'clube',
+      data,
+      temporadaAtual: data.temporada || '',
+    });
   });
 
   root.querySelectorAll('[data-temp]').forEach(b => b.addEventListener('click', () => { tempAtiva = b.dataset.temp; carregar(); }));

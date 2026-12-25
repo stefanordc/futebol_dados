@@ -1,4 +1,4 @@
-/* ScoutMatch — Central de Partidas */
+/* Futebol em Dados — Central de Partidas */
 import { esc, fmtDate, escudoClube, logoLiga } from './ui.js';
 
 const root = document.getElementById('conteudo');

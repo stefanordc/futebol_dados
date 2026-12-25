@@ -1,4 +1,4 @@
-/* ScoutMatch — Central de Talentos & Projeção de Carreira (Home) */
+/* Futebol em Dados — Central de Talentos & Projeção de Carreira (Home) */
 import {
   esc, fmtNum, fmtInt, fmtMoney, fmtDate, ratingClass,
   avatarJogador, escudoClube, badgeIdade, badgeTendencia, badgePapelModelo
@@ -119,7 +119,7 @@ function render(data) {
   root.innerHTML = `
     <section class="df-intro">
       <div>
-        <div class="df-eyebrow"><span class="df-live-indicator"></span> SCOUTMATCH · INTELIGÊNCIA DE FUTEBOL</div>
+        <div class="df-eyebrow"><span class="df-live-indicator"></span> FUTEBOL EM DADOS · INTELIGÊNCIA DE FUTEBOL</div>
         <h1>Scouting Profissional & Projeção por Pares (±1 ano)</h1>
         <p>Estatísticas avançadas, projeção de carreira baseada em atletas semelhantes na mesma idade (±1 ano) e simulador de transferências.</p>
       </div>

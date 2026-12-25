@@ -1,4 +1,4 @@
-/* ScoutMatch — Catálogo Completo de Técnicos (50 por página) */
+/* Futebol em Dados — Catálogo Completo de Técnicos (50 por página) */
 import {
   esc, fmtNum, fmtInt,
   avatarJogador, escudoClube, bandeiraPais

@@ -1,4 +1,4 @@
-/* ScoutMatch — Clubes & Índice de Oportunidade Sub-23 */
+/* Futebol em Dados — Clubes & Índice de Oportunidade Sub-23 */
 import { esc, fmtNum, ratingClass, escudoClube } from './ui.js';
 
 const root = document.getElementById('conteudo');

@@ -1,4 +1,4 @@
-/* ScoutMatch — Gráficos Interativos e Animados (Apache ECharts 5) para o Perfil do Técnico
+/* Futebol em Dados — Gráficos Interativos e Animados (Apache ECharts 5) para o Perfil do Técnico
  * PPG, Rating Médio e Aproveitamento (por temporada e por clube do maior para o menor),
  * Clean Sheets & Clean Goals, e todas as estatísticas coletivas do banco de dados.
  */

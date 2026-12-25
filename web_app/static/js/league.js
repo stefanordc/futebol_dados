@@ -1,4 +1,4 @@
-/* ScoutMatch — Página da Liga (Classificação, Artilharia & Melhores Sub-23) */
+/* Futebol em Dados — Página da Liga (Classificação, Artilharia & Melhores Sub-23) */
 import {
   esc, fmtNum, fmtInt, fmtDate, ratingClass,
   avatarJogador, escudoClube, logoLiga, badgeIdade
@@ -10,7 +10,7 @@ let tempAtiva = new URLSearchParams(location.search).get('temporada') || '';
 
 function render(data) {
   const l = data.liga;
-  document.title = `${l.campeonato} (${data.temporada || ''}) | ScoutMatch`;
+  document.title = `${l.campeonato} (${data.temporada || ''}) | Futebol em Dados`;
   const temps = l.temporadas || [];
 
   root.innerHTML = `

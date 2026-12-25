@@ -1,4 +1,4 @@
-/* ScoutMatch — Perfil Estatístico Completo + Dossiê de Talentos, Projeção de Carreira & Simulador de Transferência */
+/* Futebol em Dados — Perfil Estatístico Completo + Dossiê de Talentos, Projeção de Carreira & Simulador de Transferência */
 import {
   esc, fmtNum, fmtInt, fmtMoney, fmtDate, ratingClass,
   avatarJogador, escudoClube, logoLiga, badgeIdade, badgeTendencia, badgePapelModelo,
@@ -6,6 +6,7 @@ import {
   svgRadar, svgCurvaProjecao, svgShotmapSofascore, legendaShotmap, montarEditorNome
 } from './ui.js';
 import { disposeAllCharts, renderCoreLineCharts, renderFullAnalyticsCharts } from './jogador-charts.js';
+import { abrirGeradorPublicacao } from './publicacao.js';
 
 const root = document.getElementById('conteudo');
 const idJogador = Number(location.pathname.split('/').filter(Boolean).pop());
@@ -357,7 +358,7 @@ function render(data) {
   const temGolMarcado = (data.graficos_linha?.por_temporada || []).some(t => Number(t.gols || 0) > 0);
   const temModelo = Boolean(a.tem_modelo_talento);
 
-  document.title = `${a.nome_jogador} | ScoutMatch`;
+  document.title = `${a.nome_jogador} | Futebol em Dados`;
   const corTier = a.tier?.cor || '#4ad7a0';
   const radarAxes = (a.radar || []).map(r => r.label);
   const radarVals = (a.radar || []).map(r => r.valor);
@@ -450,19 +451,25 @@ function render(data) {
         </div>
       </div>
 
-      ${temModelo ? `
-        <div class="sm-hero-gauges">
-          <div class="sm-gauge-box">
-            <span>Score Atual</span>
-            <strong>${fmtNum(a.score_atual, 1)}</strong>
-            <small>Confiança ${fmtInt(a.confianca_amostra)}%</small>
-          </div>
-          <div class="sm-gauge-box" style="border-color:${corTier}">
-            <span>${pr.eh_veterano ? 'Projeção +3 Anos' : 'Teto Projetado'}</span>
-            <strong style="color:${corTier}">${fmtNum(pr.eh_veterano ? (pr.score_3anos_esperado ?? a.potencial) : (pr.score_pico_esperado ?? a.potencial), 1)}</strong>
-            <small>${pr.eh_veterano ? `Banda ${fmtNum(pr.score_3anos_conservador, 1)}–${fmtNum(pr.score_3anos_teto, 1)}` : `Pico aos ${pr.idade_pico_esperado ?? (a.posicao === 'Goleiro' ? 27 : 26)}a`}</small>
-          </div>
-        </div>` : ''}
+      <div class="sm-hero-right">
+        ${temModelo ? `
+          <div class="sm-hero-gauges">
+            <div class="sm-gauge-box">
+              <span>Score Atual</span>
+              <strong>${fmtNum(a.score_atual, 1)}</strong>
+              <small>Confiança ${fmtInt(a.confianca_amostra)}%</small>
+            </div>
+            <div class="sm-gauge-box" style="border-color:${corTier}">
+              <span>${pr.eh_veterano ? 'Projeção +3 Anos' : 'Teto Projetado'}</span>
+              <strong style="color:${corTier}">${fmtNum(pr.eh_veterano ? (pr.score_3anos_esperado ?? a.potencial) : (pr.score_pico_esperado ?? a.potencial), 1)}</strong>
+              <small>${pr.eh_veterano ? `Banda ${fmtNum(pr.score_3anos_conservador, 1)}–${fmtNum(pr.score_3anos_teto, 1)}` : `Pico aos ${pr.idade_pico_esperado ?? (a.posicao === 'Goleiro' ? 27 : 26)}a`}</small>
+            </div>
+          </div>` : ''}
+        <button type="button" class="sm-pub-btn" id="sm-gerar-publicacao">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z"/></svg>
+          Gerar publicação
+        </button>
+      </div>
     </section>
 
     <!-- FILTROS DO PERFIL: TEMPORADA E CLUBE (Por padrão traz todas as informações) -->
@@ -1139,8 +1146,17 @@ function render(data) {
     rotulo: 'nome do atleta',
     onSalvo: novo => {
       a.nome_jogador = novo;
-      document.title = `${novo} | ScoutMatch`;
+      document.title = `${novo} | Futebol em Dados`;
     },
+  });
+
+  root.querySelector('#sm-gerar-publicacao')?.addEventListener('click', () => {
+    abrirGeradorPublicacao({
+      tipo: 'jogador',
+      data,
+      temporadaAtual: temporadaAtiva || (opcoesTemp[0] || ''),
+      clubeFiltroAtual: clubeAtivo || '',
+    });
   });
 
   // Eventos dos filtros Temporada & Clube

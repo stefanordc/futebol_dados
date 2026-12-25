@@ -1,4 +1,4 @@
-/* ScoutMatch — Catálogo Completo de Jogadores (50 por página)
+/* Futebol em Dados — Catálogo Completo de Jogadores (50 por página)
  * Filtros: Nome, Nacionalidade, Posição, Clube Atual e Clube com Passagem.
  */
 import {
