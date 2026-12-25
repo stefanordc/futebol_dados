@@ -5,7 +5,8 @@ __pycache__
 *.pyc
 *.log
 *.zip
-*.txt
+campeonatos.txt
+id_jogos*.txt
 backups_logs
 web_app/.bq_cache
 web_app/.img_cache
