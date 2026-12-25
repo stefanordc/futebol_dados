@@ -126,12 +126,12 @@ def main() -> int:
                 db._CACHE.get("q:col_avanc_v1_None_None_None", (0, []))[1],
             )[1],
         )
-        analytics_rankings_fisico.obter_painel_fisico_coletivo()
+        analytics_rankings_fisico.analise_fisica_coletiva()
         for k in ("q:fis_res_v1_None_None", "q:fis_cl_v1_None_None", "q:fis_lg_v1_None_None"):
             if k in db._CACHE:
                 _publicar(k, lambda _k=k: db._CACHE[_k][1])
 
-        analytics_rankings_fisico.obter_ranking_fisico_individual()
+        analytics_rankings_fisico.analise_fisica_individual()
         if "q:fis_ind_v1_None_None_None" in db._CACHE:
             _publicar("q:fis_ind_v1_None_None_None", lambda: db._CACHE["q:fis_ind_v1_None_None_None"][1])
 
