@@ -401,11 +401,13 @@ def api_jogador(
     jogador_id: int,
     temporada: str | None = None,
     clube_id: int | None = None,
+    limite_jogos: int | None = Query(None, ge=1, le=200),
 ):
     dados = queries_bq.detalhe_jogador(
         jogador_id,
         temporada=temporada or None,
         clube_id=clube_id,
+        limite_jogos=limite_jogos,
     )
     if not dados:
         raise HTTPException(status_code=404, detail="Atleta não encontrado no banco")
@@ -540,8 +542,16 @@ def api_clubes(
 
 
 @app.get("/api/clube/{clube_id}")
-def api_clube(clube_id: int, temporada: str | None = None):
-    dados = queries_bq.detalhe_clube(clube_id, temporada=temporada or None)
+def api_clube(
+    clube_id: int,
+    temporada: str | None = None,
+    limite_jogos: int | None = Query(None, ge=1, le=200),
+):
+    dados = queries_bq.detalhe_clube(
+        clube_id,
+        temporada=temporada or None,
+        limite_jogos=limite_jogos,
+    )
     if not dados:
         raise HTTPException(status_code=404, detail="Clube não encontrado")
     return dados

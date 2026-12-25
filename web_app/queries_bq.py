@@ -434,6 +434,7 @@ def detalhe_jogador(
     id_jogador: int,
     temporada: str | None = None,
     clube_id: int | None = None,
+    limite_jogos: int | None = None,
 ) -> dict[str, Any] | None:
     jid = int(id_jogador)
     raw = _obter_linhas_jogador(jid)
@@ -596,17 +597,29 @@ def detalhe_jogador(
             "xa": round(tc["xa"], 2), "idade_media": tc["idade_media"],
         })
 
-    # 2. Aplica filtros (temporada / clube_id) em memória (< 2ms!)
+    # 2. Aplica filtros (temporada / clube_id / limite de primeiros N jogos) em memória (< 2ms!)
     rows_f = [
         r for r in all_rows
         if (not temporada or r.get("temporada") == temporada)
         and (not clube_id or (r.get("id_clube") is not None and int(r["id_clube"]) == int(clube_id)))
     ]
-    fins_f = [
-        f for f in all_fins
-        if (not temporada or f.get("temporada") == temporada)
-        and (not clube_id or (f.get("id_clube") is not None and int(f["id_clube"]) == int(clube_id)))
-    ]
+    lim_n = int(limite_jogos) if limite_jogos and int(limite_jogos) > 0 else None
+    if lim_n is not None and len(rows_f) > lim_n:
+        rows_f = sorted(
+            rows_f,
+            key=lambda r: (str(r.get("data_partida") or ""), int(r.get("id_jogo") or 0)),
+        )[:lim_n]
+        ids_lim = {int(r["id_jogo"]) for r in rows_f if r.get("id_jogo") is not None}
+        fins_f = [
+            f for f in all_fins
+            if f.get("id_jogo") is not None and int(f["id_jogo"]) in ids_lim
+        ]
+    else:
+        fins_f = [
+            f for f in all_fins
+            if (not temporada or f.get("temporada") == temporada)
+            and (not clube_id or (f.get("id_clube") is not None and int(f["id_clube"]) == int(clube_id)))
+        ]
 
     # 3. Agrega todas as 105 estatísticas + séries por temporada e por clube sobre rows_f
     stats_comp: dict[str, Any] = {c: 0 for c in _SUM_COLS_EJ}
@@ -1034,6 +1047,7 @@ def detalhe_jogador(
         "perfil": perfil_out,
         "temporada_ativa": temporada,
         "clube_ativo": clube_id,
+        "limite_jogos": lim_n,
         "opcoes_temporadas": opcoes_temporadas,
         "opcoes_clubes": opcoes_clubes,
         "resumo_filtrado": resumo_filtrado,
@@ -1583,7 +1597,11 @@ def listar_clubes(
     return {"clubes": saida, "total": len(saida), "ligas": listar_ligas(), "paises": paises_disp}
 
 
-def detalhe_clube(id_clube: int, temporada: str | None = None) -> dict[str, Any] | None:
+def detalhe_clube(
+    id_clube: int,
+    temporada: str | None = None,
+    limite_jogos: int | None = None,
+) -> dict[str, Any] | None:
     t_cl = db.tbl("clubes")
     t_j = db.tbl("jogos")
     t_ec = db.tbl("estatisticas_coletivas")
@@ -1613,6 +1631,10 @@ def detalhe_clube(id_clube: int, temporada: str | None = None) -> dict[str, Any]
         temp_ativa = temporada if temporada in temporadas else (temporadas[0] if temporadas else None)
         filtro_temp = f" AND j.temporada = {db.sql_str(temp_ativa)}" if temp_ativa else ""
 
+    lim_n = int(limite_jogos) if limite_jogos and int(limite_jogos) > 0 else None
+    lim_sql = f" ORDER BY j.data_partida ASC, j.timestamp_inicio ASC LIMIT {lim_n}" if lim_n else ""
+    lim_tag = f"_lim{lim_n}" if lim_n else ""
+
     par_dados = db.run_parallel({
         "resumo": lambda: db.query(f"""
             WITH jogos_cl AS (
@@ -1622,7 +1644,7 @@ def detalhe_clube(id_clube: int, temporada: str | None = None) -> dict[str, Any]
                 CASE WHEN j.id_mandante = {db.sql_int(id_clube)} THEN j.gols_visitante ELSE j.gols_mandante END AS gc,
                 j.id_campeonato, j.campeonato, j.pais, COALESCE(j.divisao, 1) AS divisao
               FROM {t_j} j
-              WHERE (j.id_mandante = {db.sql_int(id_clube)} OR j.id_visitante = {db.sql_int(id_clube)}){filtro_temp}
+              WHERE (j.id_mandante = {db.sql_int(id_clube)} OR j.id_visitante = {db.sql_int(id_clube)}){filtro_temp}{lim_sql}
             )
             SELECT
               ANY_VALUE(jc.id_campeonato) AS id_campeonato,
@@ -1637,7 +1659,10 @@ def detalhe_clube(id_clube: int, temporada: str | None = None) -> dict[str, Any]
               SUM(COALESCE(jc.gc, 0)) AS gols_contra,
               ROUND(AVG(ec.rating), 2) AS rating_medio,
               ROUND(AVG(ec.posse_bola_pct), 1) AS posse_media,
+              ROUND(SUM(COALESCE(ec.xg, 0)), 1) AS xg_pro,
               ROUND(AVG(ec.xg), 2) AS xg_jogo,
+              ROUND(AVG(ec.xg), 2) AS xg_pro_jogo,
+              ROUND(SUM(COALESCE(jc.gp, 0)) - SUM(COALESCE(ec.xg, 0)), 1) AS xg_diff,
               ROUND(AVG(ec.total_finalizacoes), 1) AS finalizacoes_jogo,
               ROUND(AVG(ec.finalizacoes_no_gol), 1) AS finalizacoes_no_gol_jogo,
               ROUND(AVG(ec.grandes_chances_criadas), 1) AS grandes_chances_jogo,
@@ -1660,8 +1685,13 @@ def detalhe_clube(id_clube: int, temporada: str | None = None) -> dict[str, Any]
               ROUND(AVG(ec.sprints), 0) AS sprints_jogo
             FROM jogos_cl jc
             LEFT JOIN {t_ec} ec ON ec.id_jogo = jc.id_jogo AND ec.id_clube = {db.sql_int(id_clube)} AND ec.periodo = 'Completo'
-        """, cache_key=f"cl_resumo_v2_{id_clube}_{temp_ativa}"),
+        """, cache_key=f"cl_resumo_v3_{id_clube}_{temp_ativa}{lim_tag}"),
         "elenco": lambda: db.query(f"""
+            WITH jogos_cl AS (
+              SELECT j.id_jogo
+              FROM {t_j} j
+              WHERE (j.id_mandante = {db.sql_int(id_clube)} OR j.id_visitante = {db.sql_int(id_clube)}){filtro_temp}{lim_sql}
+            )
             SELECT
               ej.id_jogador,
               ANY_VALUE(ej.nome_jogador) AS nome_jogador,
@@ -1678,49 +1708,60 @@ def detalhe_clube(id_clube: int, temporada: str | None = None) -> dict[str, Any]
               ROUND(SUM(COALESCE(ej.xg, 0)), 2) AS xg,
               ROUND(SUM(COALESCE(ej.xa, 0)), 2) AS xa
             FROM {t_ej} ej
-            JOIN {t_j} j ON j.id_jogo = ej.id_jogo
-            WHERE ej.id_clube = {db.sql_int(id_clube)}{filtro_temp}
+            JOIN jogos_cl jc ON jc.id_jogo = ej.id_jogo
+            WHERE ej.id_clube = {db.sql_int(id_clube)}
             GROUP BY ej.id_jogador
             ORDER BY minutos DESC
-        """, cache_key=f"cl_elenco_{id_clube}_{temp_ativa}"),
+        """, cache_key=f"cl_elenco_v2_{id_clube}_{temp_ativa}{lim_tag}"),
         "jogos": lambda: db.query(f"""
+            WITH jogos_cl AS (
+              SELECT
+                j.id_jogo,
+                CAST(j.data_partida AS VARCHAR) AS data_partida,
+                j.timestamp_inicio,
+                j.campeonato, j.temporada, j.fase_rodada,
+                j.id_mandante, j.mandante, j.gols_mandante,
+                j.id_visitante, j.visitante, j.gols_visitante
+              FROM {t_j} j
+              WHERE (j.id_mandante = {db.sql_int(id_clube)} OR j.id_visitante = {db.sql_int(id_clube)}){filtro_temp}{lim_sql}
+            )
             SELECT
-              j.id_jogo,
-              CAST(j.data_partida AS VARCHAR) AS data_partida,
-              j.campeonato, j.temporada, j.fase_rodada,
-              j.id_mandante, j.mandante, j.gols_mandante,
-              j.id_visitante, j.visitante, j.gols_visitante
-            FROM {t_j} j
-            WHERE (j.id_mandante = {db.sql_int(id_clube)} OR j.id_visitante = {db.sql_int(id_clube)}){filtro_temp}
-            ORDER BY j.data_partida DESC, j.timestamp_inicio DESC
+              id_jogo, data_partida, campeonato, temporada, fase_rodada,
+              id_mandante, mandante, gols_mandante,
+              id_visitante, visitante, gols_visitante
+            FROM jogos_cl
+            ORDER BY data_partida DESC, timestamp_inicio DESC
             LIMIT 30
-        """, cache_key=f"cl_jogos_{id_clube}_{temp_ativa}"),
+        """, cache_key=f"cl_jogos_v2_{id_clube}_{temp_ativa}{lim_tag}"),
         "indice_id": lambda: analytics_talentos.obter_indice_talentos()["por_id"],
     })
 
     mapas = _mapas_nomes()
     resumo = dict(par_dados["resumo"][0]) if par_dados["resumo"] else {}
-    try:
-        import analytics_rankings_fisico
-        av_list = analytics_rankings_fisico.obter_metricas_coletivas_avancadas(
-            temporada=(None if todas_temps else temp_ativa),
-            clube_id=id_clube,
-        )
-        if av_list:
-            av = av_list[0]
-            for k in (
-                "xg_pro", "xg_contra", "xg_pro_jogo", "xg_contra_jogo", "xg_saldo_jogo",
-                "xg_diff", "xg_eficiencia", "xg_def_diff", "xgot_diff", "xpts_jogo",
-                "xpts_diff", "ppda", "field_tilt_pct", "pct_vit_correu_mais",
-                "jogos_correu_mais", "pct_min_sub21", "pct_min_sub25",
-            ):
-                resumo[k] = av.get(k)
-    except Exception:
-        pass
+    if lim_n is None:
+        try:
+            import analytics_rankings_fisico
+            av_list = analytics_rankings_fisico.obter_metricas_coletivas_avancadas(
+                temporada=(None if todas_temps else temp_ativa),
+                clube_id=id_clube,
+            )
+            if av_list:
+                av = av_list[0]
+                for k in (
+                    "xg_pro", "xg_contra", "xg_pro_jogo", "xg_contra_jogo", "xg_saldo_jogo",
+                    "xg_diff", "xg_eficiencia", "xg_def_diff", "xgot_diff", "xpts_jogo",
+                    "xpts_diff", "ppda", "field_tilt_pct", "pct_vit_correu_mais",
+                    "jogos_correu_mais", "pct_min_sub21", "pct_min_sub25",
+                ):
+                    resumo[k] = av.get(k)
+        except Exception:
+            pass
     elenco_rows = par_dados["elenco"]
     indice_id = par_dados["indice_id"]
     total_min_clube = sum(int(e.get("minutos") or 0) for e in elenco_rows) or 1
+    min_sub21 = 0
     min_sub23 = 0
+    min_sub25 = 0
     for e in elenco_rows:
         e["nome_jogador"] = _nome_jogador(e["id_jogador"], e.get("nome_jogador"), mapas)
         e["url_foto"] = db.img_jogador(e["id_jogador"])
@@ -1731,10 +1772,20 @@ def detalhe_clube(id_clube: int, temporada: str | None = None) -> dict[str, Any]
         e["tier"] = info_t["tier"] if info_t else None
         e["arquetipo"] = info_t["arquetipo"] if info_t else None
         e["valor_mercado"] = info_t["valor_mercado"] if info_t else None
-        if e["idade"] is not None and e["idade"] <= 23.0:
-            min_sub23 += int(e.get("minutos") or 0)
+        mins_e = int(e.get("minutos") or 0)
+        if e["idade"] is not None:
+            if e["idade"] <= 21.0:
+                min_sub21 += mins_e
+            if e["idade"] <= 23.0:
+                min_sub23 += mins_e
+            if e["idade"] <= 25.0:
+                min_sub25 += mins_e
 
     resumo["pct_min_sub23"] = round((min_sub23 / total_min_clube) * 100.0, 1)
+    if resumo.get("pct_min_sub21") is None:
+        resumo["pct_min_sub21"] = round((min_sub21 / total_min_clube) * 100.0, 1)
+    if resumo.get("pct_min_sub25") is None:
+        resumo["pct_min_sub25"] = round((min_sub25 / total_min_clube) * 100.0, 1)
     idades_validas = [e["idade"] for e in elenco_rows if e.get("idade") is not None]
     resumo["idade_media_elenco"] = round(sum(idades_validas) / len(idades_validas), 1) if idades_validas else None
 
@@ -1793,6 +1844,7 @@ def detalhe_clube(id_clube: int, temporada: str | None = None) -> dict[str, Any]
         "clube": clube,
         "temporadas": temporadas,
         "temporada": temp_ativa,
+        "limite_jogos": lim_n,
         "resumo": resumo,
         "elenco": elenco_rows,
         "jogos": jogos_clube,

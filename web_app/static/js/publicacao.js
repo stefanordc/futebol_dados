@@ -1,6 +1,40 @@
 /* Futebol em Dados — Assistente de Geração de Prompts para Publicações (Instagram, TikTok e X) */
 import { esc, fmtNum, fmtInt, fmtMoney } from './ui.js';
 
+const PUBLIC_LOGO_URL = 'https://raw.githubusercontent.com/stefanordc/futebol_dados/main/web_app/static/img/logo.png';
+const PUBLIC_LOGO_MARK_URL = 'https://raw.githubusercontent.com/stefanordc/futebol_dados/main/web_app/static/img/logo-mark.png';
+
+const AI_TARGETS = [
+  {
+    id: 'gemini',
+    label: 'Gemini (Nano Banana)',
+    badge: 'Google',
+    desc: 'Copia o prompt e abre o Gemini',
+    buildUrl: () => 'https://gemini.google.com/app',
+    prefills: false,
+  },
+  {
+    id: 'chatgpt',
+    label: 'ChatGPT',
+    badge: 'OpenAI',
+    desc: 'Abre com prompt pronto (+ copiado)',
+    buildUrl: prompt => prompt.length <= 3200
+      ? `https://chatgpt.com/?q=${encodeURIComponent(prompt)}`
+      : 'https://chatgpt.com/',
+    prefills: true,
+  },
+  {
+    id: 'claude',
+    label: 'Claude',
+    badge: 'Anthropic',
+    desc: 'Abre com prompt pronto (+ copiado)',
+    buildUrl: prompt => prompt.length <= 3200
+      ? `https://claude.ai/new?q=${encodeURIComponent(prompt)}`
+      : 'https://claude.ai/new',
+    prefills: true,
+  },
+];
+
 const PLATAFORMAS = [
   { id: 'instagram', label: 'Instagram', desc: 'Feed, Carrossel, Stories ou Reels' },
   { id: 'tiktok', label: 'TikTok', desc: 'Vídeos verticais dinâmicos ou Carrossel' },
@@ -82,9 +116,24 @@ const APRESENTACOES = [
 ];
 
 const TEMAS = [
-  { id: 'escuro', label: 'Escuro esportivo', desc: 'Fundo grafite escuro com destaques em verde esmeralda (#13B27C) e azul ciano' },
-  { id: 'claro', label: 'Claro editorial', desc: 'Fundo branco/cinza limpo, estilo revista esportiva moderna' },
-  { id: 'clube', label: 'Cores do clube', desc: 'Paleta adaptada às cores tradicionais do escudo, com bom contraste' },
+  {
+    id: 'editorial_claro',
+    label: 'Editorial Claro (Recomendado)',
+    desc: 'Estilo The Athletic / Opta — fundo off-white fosco (#F4F5F7), linhas finas, zero neon e visual de design humano',
+    diretriz: 'Fundo sólido off-white fosco (#F4F5F7) com granulação mínima de papel editorial, tipografia principal em azul-marinho quase preto (#0F172A), linhas divisórias finas de 1px em cinza claro (#CBD5E1), sem sombras exageradas, destaque principal plano em verde esmeralda (#13B27C) e cor secundária sóbria em azul-petróleo (#0284C7).',
+  },
+  {
+    id: 'editorial_escuro',
+    label: 'Grafite Editorial Fosco',
+    desc: 'Estilo SofaScore / TNT Sports — fundo grafite sólido plano (#111318), grade limpa, sem estádio e sem brilho neon',
+    diretriz: 'Fundo sólido grafite fosco (#111318), 100% plano (SEM estádio, SEM fumaça, SEM luzes), blocos sólidos em chumbo (#181C24) com bordas finas opacas (#2A303C), texto branco puro (#F8FAFC), destaque plano em verde esmeralda (#13B27C) e cor secundária limpa em azul-céu sóbrio (#38BDF8), sem nenhum efeito de brilho ou neon.',
+  },
+  {
+    id: 'clube',
+    label: 'Editorial Cores do Clube',
+    desc: 'Fundo neutro fosco com faixa e acentos tipográficos planos inspirados nas cores reais do escudo',
+    diretriz: 'Fundo neutro fosco limpo (#F4F5F7 ou #12151C) com faixa superior ou detalhes tipográficos planos usando a cor oficial do clube em tom sóbrio (sem degradês exagerados nem brilhos), mantendo excelente leitura e contraste.',
+  },
 ];
 
 const TONS = [
@@ -465,37 +514,47 @@ function montarPromptFinal(cfg, conjuntos) {
 
   // Descrição dos elementos visuais obrigatórios
   const blocoIdentidadeVisual = [
-    `1. CABEÇALHO OBRIGATÓRIO NO TOPO:`,
-    `   - Posicionar no topo central ou topo esquerdo a LOGO OFICIAL e o nome "FUTEBOL EM DADOS" bem legíveis.`,
-    `   - Descrição da logo (também fornecida em anexo): emblema circular de uma bola de futebol em azul-marinho escuro com uma rede de pontos conectados em azul ciano na parte superior e barras crescentes de gráfico em verde esmeralda (#13B27C) na base, acompanhado do texto "FUTEBOL" em destaque e "EM DADOS" em verde esmeralda.`,
-    `   - Manter área de respiro limpa no topo para que a marca não dispute espaço com a manchete.`,
+    `1. CABEÇALHO EDITORIAL NO TOPO (OBRIGATÓRIO):`,
+    `   - Posicionar no topo uma barra editorial limpa e discreta com a LOGO OFICIAL plana e o nome "FUTEBOL EM DADOS", separado do restante da arte por uma linha fina de 1px.`,
+    `   - Link público da logo oficial (PNG): ${PUBLIC_LOGO_URL}`,
+    `   - Link público do emblema circular (PNG): ${PUBLIC_LOGO_MARK_URL}`,
+    `   - Reproduza a logo de forma plana e fiel à referência (pelo link público ou imagem colada na conversa): bola estilizada em azul-marinho com nós em azul ciano e barras crescentes em verde esmeralda (#13B27C) + texto "FUTEBOL EM DADOS". NÃO adicione brilhos, halos luminosos, efeitos 3D nem textos extras abaixo da logo (ex: não inventar "Análise Estatística").`,
     ``,
     `2. IMAGEM PRINCIPAL OBRIGATÓRIA:`,
     cfg.escopo === 'comparacao' && secundario
-      ? `   - Exibir lado a lado ${ehClube ? 'os escudos oficiais de' : 'as fotos oficiais de'} ${principal.nome} e ${secundario.nome} (use as imagens anexadas como referência fiel), bem centralizados, recortados com acabamento limpo e sem sobrepor textos sobre ${ehClube ? 'os escudos' : 'os rostos'}.`
+      ? `   - Exibir lado a lado ${ehClube ? 'os escudos oficiais planos de' : 'as fotos editoriais recortadas de'} ${principal.nome} e ${secundario.nome} (referências oficiais reais), em tamanho equilibrado, sem brilho em volta e sem texto sobre ${ehClube ? 'os escudos' : 'os rostos'}.`
       : ehClube
-        ? `   - Exibir em destaque o escudo oficial do ${principal.nome} (use a imagem anexada como referência fiel), nítido, proporcional e integrado à composição sem distorção.`
-        : `   - Exibir em destaque a foto oficial de ${principal.nome}${principal.clubeNome ? ` (junto de um pequeno selo com o escudo do ${principal.clubeNome})` : ''}, usando a imagem anexada como referência fiel, com recorte limpo e rosto 100% visível sem texto por cima.`,
+        ? `   - Exibir o escudo oficial plano e fiel do ${principal.nome}, nítido, proporcional, com respiro generoso ao redor e sem nenhum brilho, aura ou cenário atrás.`
+        : `   - Exibir a foto editorial recortada e atual de ${principal.nome}${principal.clubeNome ? ` (com pequeno escudo discreto do ${principal.clubeNome} ao lado do nome)` : ''}, rosto 100% visível, tratamento fotográfico natural de revista esportiva e sem texto sobre o rosto.`,
   ].join('\n');
 
   // Regras de linguagem e formato dos dados
   const estiloDados = cfg.apresentacao === 'cards'
-    ? 'Organizar os dados exclusivamente em CARDS limpos e espaçados, com números grandes em destaque e legendas curtas de 2 a 5 palavras.'
+    ? 'Organizar os dados em um grid editorial assimétrico ou 2×2 / 2×3 com blocos planos de alto contraste (1 número gigante de âncora + cards limpos sem caixas repetitivas brilhantes), legendas curtas de 2 a 4 palavras.'
     : cfg.apresentacao === 'graficos'
       ? (cfg.escopo === 'comparacao'
-        ? 'Apresentar os dados principalmente em GRÁFICOS DE BARRAS COMPARATIVAS lado a lado (duas cores contrastantes) e medidores visuais fáceis de ler num relance.'
+        ? 'Apresentar os dados em GRÁFICO DE BARRAS PLANAS COMPARATIVAS lado a lado (duas cores sólidas contrastantes, sem degradê nem glow) com comprimentos rigorosamente proporcionais aos números reais.'
         : cfg.escopo === 'temporadas'
-          ? 'Apresentar os dados principalmente em GRÁFICOS DE EVOLUÇÃO (barras por temporada ou linha de crescimento) mostrando claramente a diferença entre as temporadas.'
-          : 'Apresentar os dados principalmente em GRÁFICOS VISUAIS limpos (barras horizontais, medidor circular de índice geral e pequenos indicadores gráficos).')
-      : 'Combinar CARDS limpos para os números principais com GRÁFICOS visuais simples (barras comparativas, medidor de índice ou barras de progresso) para facilitar a leitura rápida.';
+          ? 'Apresentar os dados em TABELA EDITORIAL LIMPA com barras horizontais planas e finas (ou gráfico de colunas minimalista) comparando as temporadas, com comprimentos rigorosamente proporcionais aos valores reais.'
+          : 'Apresentar os dados em GRÁFICOS PLANOS MINIMALISTAS (barras horizontais retas e 1 destaque numérico grande), sem efeitos 3D e com proporção matemática fiel aos números.')
+      : 'Combinar 1 ou 2 NÚMEROS GIGANTES em destaque editorial no topo dos dados com uma GRADE LIMPA de barras horizontais planas (ou linhas tabulares com divisórias finas de 1px), evitando empilhar 6 caixas idênticas.';
+
+  const regraAntiIA = [
+    `3. DIREÇÃO DE ARTE HUMANA — ESTILO FIGMA / THE ATHLETIC / OPTA (ANTI-CARACTERÍSTICA DE IA):`,
+    `   - A arte DEVE parecer criada manualmente por um designer gráfico esportivo sênior no Figma ou Adobe Illustrator para um veículo real (como The Athletic, Opta Analyst, SofaScore, TNT Sports ou ge).`,
+    `   - PROIBIDO usar fundos clichês de IA: NADA de estádio iluminado ao fundo, refletores, gramado dramático, teias/redes de neon futuristas, partículas luminosas, raios de luz, fumaça ou estética sci-fi.`,
+    `   - PROIBIDO usar efeitos baratos: NADA de neon, brilho externo (glow), sombras coloridas, bordas em degradê luminoso, glassmorphism (caixas de vidro translúcido) ou acabamento plástico 3D.`,
+    `   - PROIBIDO usar frases genéricas de template no rodapé (NUNCA escrever "Curta · Comente · Compartilhe" ou "Dados Oficiais").`,
+    `   - OBRIGATÓRIO usar design plano (flat design / grid suíço): margens generosas, muito espaço negativo (respiro), alinhamento preciso em grade, tipografia editorial forte (título em sans-serif condensada pesada estilo DIN Condensed/Oswald + números tabulares limpos estilo Inter/Helvetica) e no máximo 2 cores de destaque além do fundo e do texto.`,
+    `   - PROPORÇÃO REAL NOS GRÁFICOS: toda barra comparativa deve ter comprimento matematicamente fiel aos números (ex: 87% deve ser claramente maior que 68%; 3,35 claramente maior que 2,83; se dois números forem próximos, as barras devem ter tamanhos próximos).`,
+  ].join('\n');
 
   const regraSemJargao = [
-    `3. REGRAS OBRIGATÓRIAS DE TEXTO E CLAREZA:`,
-    `   - Todos os textos devem estar em PORTUGUÊS DO BRASIL simples, natural e acessível para qualquer torcedor.`,
-    `   - PROIBIDO usar termos técnicos, siglas estatísticas ou palavras em inglês (NUNCA escrever xG, xA, xGA, xPTS, PPDA, Field Tilt, Rating, Score, p90, Clean Sheets, Sprints, Key Passes, Tier).`,
+    `4. REGRAS OBRIGATÓRIAS DE TEXTO E CLAREZA:`,
+    `   - Todos os textos em PORTUGUÊS DO BRASIL simples, natural e direto para qualquer torcedor.`,
+    `   - PROIBIDO usar siglas ou jargões técnicos em inglês (NUNCA escrever xG, xA, xGA, xPTS, PPDA, Field Tilt, Rating, Score, p90, Clean Sheets, Sprints, Key Passes, Tier).`,
     `   - ${estiloDados}`,
-    `   - Usar hierarquia tipográfica limpa (título principal grande, subtítulo curto, números grandes e legendas diretas), sem poluição visual e sem blocos longos de texto.`,
-    `   - Usar SOMENTE os números reais fornecidos abaixo — não inventar estatísticas extras.`,
+    `   - Usar SOMENTE os números reais fornecidos abaixo — não inventar, arredondar diferente nem trocar valores.`,
   ].join('\n');
 
   // Estrutura conforme tipo de mídia (Imagem / Carrossel / Vídeo)
@@ -503,38 +562,44 @@ function montarPromptFinal(cfg, conjuntos) {
   if (cfg.midia === 'imagem') {
     estruturaMidia = [
       `ESTRUTURA DA IMAGEM ÚNICA (${platObj.label} · ${fmtObj.orientacao}):`,
-      `- Topo: Logo oficial + nome "FUTEBOL EM DADOS".`,
-      `- Bloco superior: Manchete sugerida "${mancheteSugerida}" + subtítulo do recorte (${conjuntos.map(c => c.rotuloPeriodo).filter((v, i, a) => a.indexOf(v) === i).join(' vs ')}).`,
-      `- Centro visual: ${cfg.escopo === 'comparacao' && secundario ? `${ehClube ? 'Escudos oficiais' : 'Fotos oficiais'} de ${principal.nome} e ${secundario.nome} frente a frente.` : `${ehClube ? 'Escudo oficial' : 'Foto oficial'} de ${principal.nome} em destaque.`}`,
-      `- Corpo dos dados: Grade limpa com 4 a 6 indicadores-chave extraídos dos dados reais abaixo, em ${aprObj.label.toLowerCase()}.`,
-      `- Rodapé discreto: Assinatura "Futebol em Dados" + fonte discreta e chamada curta para curtir/comentar.`,
+      `- Topo (cabeçalho fino): Logo plana + nome "FUTEBOL EM DADOS" à esquerda e etiqueta curta do recorte (${conjuntos.map(c => c.rotuloPeriodo).filter((v, i, a) => a.indexOf(v) === i).join(' × ')}) à direita, separados por linha fina de 1px.`,
+      `- Bloco de abertura: Manchete editorial forte "${mancheteSugerida}" + ${cfg.escopo === 'comparacao' && secundario ? `${ehClube ? 'escudos oficiais planos' : 'fotos editoriais'} de ${principal.nome} e ${secundario.nome} lado a lado.` : `${ehClube ? 'escudo oficial plano' : 'foto editorial recortada'} de ${principal.nome}.`}`,
+      `- Corpo dos dados: Layout editorial variado (1 destaque principal grande + 4 a 5 métricas em linhas limpas ou barras planas proporcionais), em ${aprObj.label.toLowerCase()}, com bastante respiro.`,
+      `- Rodapé minimalista (1 linha discreta): apenas "Futebol em Dados" + legenda curta do recorte de jogos (sem "Curta, comente, compartilhe").`,
     ].join('\n');
   } else if (cfg.midia === 'carrossel') {
     const nSlides = Number(cfg.slides || 4);
     const slidesDesc = [
-      `  • Lâmina 1 (Capa): Logo e nome "FUTEBOL EM DADOS" no topo, ${cfg.escopo === 'comparacao' && secundario ? `${ehClube ? 'escudos' : 'fotos'} frente a frente` : `${ehClube ? 'escudo' : 'foto'} em grande destaque`}, manchete "${mancheteSugerida}", 1 número chamativo (${principal.destaqueNumerico || 'destaque principal'}) e indicação sutil "Arraste para o lado →".`,
+      `  • Lâmina 1 (Capa editorial): Cabeçalho fino "FUTEBOL EM DADOS", ${cfg.escopo === 'comparacao' && secundario ? `${ehClube ? 'escudos planos' : 'fotos editoriais'} frente a frente` : `${ehClube ? 'escudo plano' : 'foto editorial'} em grande destaque`}, manchete condensada "${mancheteSugerida}", 1 número-âncora grande (${principal.destaqueNumerico || 'destaque principal'}) e seta minimalista "→" no canto inferior direito.`,
     ];
     for (let i = 2; i < nSlides; i++) {
-      slidesDesc.push(`  • Lâmina ${i} (Dados parte ${i - 1}): Manter logo "FUTEBOL EM DADOS" pequena no topo + mini ${ehClube ? 'escudo' : 'foto'} de identificação + 3 a 4 dados reais em ${aprObj.label.toLowerCase()} bem espaçados.`);
+      slidesDesc.push(`  • Lâmina ${i} (Dados parte ${i - 1}): Cabeçalho discreto "FUTEBOL EM DADOS" + identificação limpa + 3 a 4 dados reais em ${aprObj.label.toLowerCase()} com grid suíço e bastante espaço em branco/fosco.`);
     }
-    slidesDesc.push(`  • Lâmina ${nSlides} (Conclusão & Engajamento): Resumo visual com o grande destaque final, pergunta direta ao público para estimular comentários e marca "FUTEBOL EM DADOS" em destaque.`);
+    slidesDesc.push(`  • Lâmina ${nSlides} (Fechamento): Síntese editorial com o grande dado final em destaque tipográfico, 1 pergunta curta para debate e assinatura discreta "Futebol em Dados".`);
     estruturaMidia = [
       `ESTRUTURA DO CARROSSEL COM ${nSlides} LÂMINAS (${platObj.label} · ${fmtObj.orientacao}):`,
-      `Manter a mesma identidade visual, tipografia, margens e paleta em todas as ${nSlides} lâminas para sensação de continuidade:`,
+      `Manter exatamente o mesmo grid, margens, tipografia e paleta fosca em todas as ${nSlides} lâminas:`,
       ...slidesDesc,
     ].join('\n');
   } else {
     const dur = Number(cfg.duracao || 20);
     estruturaMidia = [
-      `ROTEIRO VISUAL DE VÍDEO CURTO / MOTION GRAPHICS (${platObj.label} · ${fmtObj.orientacao} · ~${dur} segundos):`,
-      `- Estilo: Motion design esportivo moderno, transições rápidas e limpas, números subindo em contagem animada e barras crescendo suavemente.`,
-      `- Marca fixa: Logo oficial + nome "FUTEBOL EM DADOS" sempre visíveis no topo (respeitando a área segura de interface do ${platObj.label}, sem cobrir botões laterais ou legenda inferior).`,
-      `- Cena 1 (0s–3s · Gancho): Entrada impactante com ${cfg.escopo === 'comparacao' && secundario ? `${ehClube ? 'os escudos' : 'as fotos'} de ${principal.nome} e ${secundario.nome}` : `${ehClube ? 'o escudo' : 'a foto'} de ${principal.nome}`} + manchete animada "${mancheteSugerida}".`,
-      `- Cena 2 (3s–${Math.round(dur * 0.55)}s · Principais números): Cards e gráficos animados surgindo um a um com os primeiros dados reais abaixo, texto grande fácil de ler em tela de celular.`,
-      `- Cena 3 (${Math.round(dur * 0.55)}s–${Math.round(dur * 0.85)}s · Aprofundamento): Segundo bloco de gráficos/comparativos com o dado mais surpreendente em destaque verde esmeralda (#13B27C).`,
-      `- Cena 4 (${Math.round(dur * 0.85)}s–${dur}s · Fechamento): Tela final limpa com a logo "FUTEBOL EM DADOS", pergunta rápida para comentários e resumo visual.`,
+      `ROTEIRO VISUAL DE VÍDEO CURTO / MOTION EDITORIAL (${platObj.label} · ${fmtObj.orientacao} · ~${dur} segundos):`,
+      `- Estilo: Motion design editorial plano (estilo The Athletic / Copa90 / TNT Sports), fundo fosco limpo sem efeitos sci-fi, cortes secos elegantes, números contando rapidamente e barras planas crescendo na proporção exata.`,
+      `- Marca fixa: Logo plana + nome "FUTEBOL EM DADOS" discretos no topo (respeitando área segura da interface do ${platObj.label}).`,
+      `- Cena 1 (0s–3s · Abertura): Entrada limpa com ${cfg.escopo === 'comparacao' && secundario ? `${ehClube ? 'os escudos' : 'as fotos'} de ${principal.nome} e ${secundario.nome}` : `${ehClube ? 'o escudo' : 'a foto'} de ${principal.nome}`} + manchete tipográfica "${mancheteSugerida}".`,
+      `- Cena 2 (3s–${Math.round(dur * 0.55)}s · Dados principais): Entrada sequencial dos 3 primeiros indicadores em blocos planos e legíveis no celular.`,
+      `- Cena 3 (${Math.round(dur * 0.55)}s–${Math.round(dur * 0.85)}s · Contraste / Destaque): Gráfico plano proporcional com o número mais forte destacado em verde esmeralda (#13B27C).`,
+      `- Cena 4 (${Math.round(dur * 0.85)}s–${dur}s · Encerramento): Cartela limpa com a logo "FUTEBOL EM DADOS" e uma frase curta final.`,
     ].join('\n');
   }
+
+  // Nota de comparação justa quando mesmo número de jogos estiver ativo
+  const notaRecorteJusto = cfg.escopo === 'temporadas' && cfg.mesmoNumeroJogos && cfg.jogosPadraoComparacao
+    ? `- COMPARAÇÃO JUSTA GARANTIDA: todas as temporadas abaixo estão recortadas exatamente nos PRIMEIROS ${cfg.jogosPadraoComparacao} JOGOS de cada temporada (mesma base de partidas — destacar "Primeiros ${cfg.jogosPadraoComparacao} jogos" no subtítulo da arte).`
+    : (cfg.escopo === 'temporadas' && !cfg.mesmoNumeroJogos
+      ? `- ATENÇÃO: as temporadas têm totais de jogos diferentes — priorizar médias por jogo e percentuais na arte para manter leitura honesta.`
+      : null);
 
   // Bloco de DADOS REAIS
   const blocosDados = conjuntos.map(item => {
@@ -546,17 +611,20 @@ function montarPromptFinal(cfg, conjuntos) {
   }).join('\n\n');
 
   const promptTexto = [
-    `Crie uma ${cfg.midia === 'video' ? 'peça em vídeo curto com gráficos animados' : cfg.midia === 'carrossel' ? `série em carrossel de ${cfg.slides || 4} artes` : 'arte gráfica profissional'} para publicação no ${platObj.label} em formato ${fmtObj.orientacao}, seguindo rigorosamente as diretrizes abaixo:`,
+    `Crie uma ${cfg.midia === 'video' ? 'peça em vídeo curto de motion design editorial' : cfg.midia === 'carrossel' ? `série em carrossel editorial de ${cfg.slides || 4} lâminas` : 'arte gráfica editorial profissional'} para publicação no ${platObj.label} em formato ${fmtObj.orientacao}, seguindo rigorosamente as diretrizes abaixo:`,
     ``,
     `=== IDENTIDADE E ELEMENTOS OBRIGATÓRIOS ===`,
     blocoIdentidadeVisual,
     ``,
+    regraAntiIA,
+    ``,
     regraSemJargao,
     ``,
     `=== DIREÇÃO VISUAL E TOM ===`,
-    `- Estilo visual: ${temaObj.label} — ${temaObj.desc}.`,
+    `- Paleta e acabamento: ${temaObj.label} — ${temaObj.diretriz}`,
     `- Tom da comunicação: ${tomObj.label} (${tomObj.desc}).`,
     `- Manchete sugerida: "${mancheteSugerida}"`,
+    notaRecorteJusto,
     cfg.observacao?.trim() ? `- Orientação especial do criador: ${cfg.observacao.trim()}` : null,
     ``,
     `=== FORMATO E COMPOSIÇÃO ===`,
@@ -566,7 +634,7 @@ function montarPromptFinal(cfg, conjuntos) {
     blocosDados,
     ``,
     `=== ACABAMENTO FINAL ===`,
-    `- Alinhamento impecável, alto contraste nos números, zero erros de ortografia em português do Brasil, visual digno de grande perfil esportivo profissional.`,
+    `- Estética 100% de estúdio humano de jornalismo esportivo (flat, limpa, fosca, precisa), zero erros de ortografia em português do Brasil, zero elementos decorativos artificiais.`,
   ].filter(v => v !== null).join('\n');
 
   // Legenda pronta para rede social
@@ -628,6 +696,8 @@ export function abrirGeradorPublicacao({ tipo, data, temporadaAtual = '', clubeF
     temporadaSelecionada: tempPadrao,
     clubeRecorte: clubeFiltroAtual || '',
     temporadasComparar: temporadasDisp.slice(0, Math.min(2, temporadasDisp.length)),
+    mesmoNumeroJogos: true,
+    jogosPadraoComparacao: null,
     comparado: null, // { id, nome, subtitulo, imagemUrl }
     buscaComparado: '',
     resultadosBusca: [],
@@ -635,7 +705,7 @@ export function abrirGeradorPublicacao({ tipo, data, temporadaAtual = '', clubeF
     foco: 'principais',
     blocosCustom: ['principais', 'ataque'],
     apresentacao: 'misto',
-    tema: 'escuro',
+    tema: 'editorial_claro',
     tom: 'informativo',
     observacao: '',
     gerando: false,
@@ -765,17 +835,21 @@ export function abrirGeradorPublicacao({ tipo, data, temporadaAtual = '', clubeF
     });
   }
 
-  async function fetchClubePayload(clubeId, tempParam) {
-    const q = tempParam ? `?temporada=${encodeURIComponent(tempParam)}` : '';
-    const res = await fetch(`/api/clube/${clubeId}${q}`);
+  async function fetchClubePayload(clubeId, tempParam, limiteJogos = null) {
+    const p = new URLSearchParams();
+    if (tempParam) p.set('temporada', tempParam);
+    if (limiteJogos && Number(limiteJogos) > 0) p.set('limite_jogos', String(limiteJogos));
+    const qs = p.toString();
+    const res = await fetch(`/api/clube/${clubeId}${qs ? `?${qs}` : ''}`);
     if (!res.ok) throw new Error('Não foi possível carregar os dados do clube para o recorte selecionado.');
     return res.json();
   }
 
-  async function fetchJogadorPayload(jogadorId, tempParam, clubeIdParam) {
+  async function fetchJogadorPayload(jogadorId, tempParam, clubeIdParam, limiteJogos = null) {
     const p = new URLSearchParams();
     if (tempParam && tempParam !== 'todas') p.set('temporada', tempParam);
     if (clubeIdParam) p.set('clube_id', String(clubeIdParam));
+    if (limiteJogos && Number(limiteJogos) > 0) p.set('limite_jogos', String(limiteJogos));
     const qs = p.toString();
     const res = await fetch(`/api/jogador/${jogadorId}${qs ? `?${qs}` : ''}`);
     if (!res.ok) throw new Error('Não foi possível carregar os dados do jogador para o recorte selecionado.');
@@ -806,21 +880,49 @@ export function abrirGeradorPublicacao({ tipo, data, temporadaAtual = '', clubeF
       const conjuntos = [];
       const referencias = [
         {
-          label: 'Logo oficial — Futebol em Dados',
+          id: 'logo_completa',
+          label: 'Logo completa — Futebol em Dados',
           url: '/static/img/logo.png',
-          filename: 'logo-futebol-em-dados.png',
+          publicUrl: PUBLIC_LOGO_URL,
+          ehLogo: true,
+        },
+        {
+          id: 'logo_emblema',
+          label: 'Emblema circular — Futebol em Dados',
+          url: '/static/img/logo-mark.png',
+          publicUrl: PUBLIC_LOGO_MARK_URL,
           ehLogo: true,
         },
       ];
 
+      state.jogosPadraoComparacao = null;
       if (ehClube) {
         if (state.escopo === 'temporadas') {
-          const payloads = await Promise.all(
+          let payloads = await Promise.all(
             state.temporadasComparar.map(t => (t === data.temporada ? Promise.resolve(data) : fetchClubePayload(idEntidade, t)))
           );
+          if (state.mesmoNumeroJogos) {
+            const contagens = payloads.map(pl => Number(pl.resumo?.jogos || 0)).filter(n => n > 0);
+            const minJogos = contagens.length ? Math.min(...contagens) : null;
+            if (minJogos && payloads.some(pl => Number(pl.resumo?.jogos || 0) > minJogos)) {
+              state.jogosPadraoComparacao = minJogos;
+              payloads = await Promise.all(
+                payloads.map((pl, idx) =>
+                  Number(pl.resumo?.jogos || 0) > minJogos
+                    ? fetchClubePayload(idEntidade, state.temporadasComparar[idx], minJogos)
+                    : Promise.resolve(pl)
+                )
+              );
+            } else if (minJogos) {
+              state.jogosPadraoComparacao = minJogos;
+            }
+          }
           payloads.forEach((pl, idx) => {
             const m = extrairMetricasClube(pl, blocos);
-            m.rotuloPeriodo = `Temporada ${state.temporadasComparar[idx]}`;
+            const nj = Number(pl.resumo?.jogos || 0);
+            m.rotuloPeriodo = state.mesmoNumeroJogos && state.jogosPadraoComparacao
+              ? `Temporada ${state.temporadasComparar[idx]} · primeiros ${nj} jogos`
+              : `Temporada ${state.temporadasComparar[idx]} (${nj} jogos)`;
             conjuntos.push(m);
           });
         } else if (state.escopo === 'comparacao') {
@@ -842,27 +944,37 @@ export function abrirGeradorPublicacao({ tipo, data, temporadaAtual = '', clubeF
           conjuntos.push(mA);
         }
 
-        referencias.push({
-          label: `Escudo — ${conjuntos[0].nome}`,
-          url: conjuntos[0].imagemUrl || `/api/img/team/${idEntidade}`,
-          filename: `escudo-${conjuntos[0].nome.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`,
-        });
         if (state.escopo === 'comparacao' && conjuntos[1]) {
-          referencias.push({
-            label: `Escudo — ${conjuntos[1].nome}`,
-            url: conjuntos[1].imagemUrl || `/api/img/team/${state.comparado.id}`,
-            filename: `escudo-${conjuntos[1].nome.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`,
-          });
+          // Escudos são encontrados automaticamente pela IA na web; mantemos foco na logo oficial
         }
       } else {
         // JOGADOR
         if (state.escopo === 'temporadas') {
-          const payloads = await Promise.all(
+          let payloads = await Promise.all(
             state.temporadasComparar.map(t => fetchJogadorPayload(idEntidade, t, state.clubeRecorte))
           );
+          if (state.mesmoNumeroJogos) {
+            const contagens = payloads.map(pl => Number(pl.resumo_filtrado?.jogos || 0)).filter(n => n > 0);
+            const minJogos = contagens.length ? Math.min(...contagens) : null;
+            if (minJogos && payloads.some(pl => Number(pl.resumo_filtrado?.jogos || 0) > minJogos)) {
+              state.jogosPadraoComparacao = minJogos;
+              payloads = await Promise.all(
+                payloads.map((pl, idx) =>
+                  Number(pl.resumo_filtrado?.jogos || 0) > minJogos
+                    ? fetchJogadorPayload(idEntidade, state.temporadasComparar[idx], state.clubeRecorte, minJogos)
+                    : Promise.resolve(pl)
+                )
+              );
+            } else if (minJogos) {
+              state.jogosPadraoComparacao = minJogos;
+            }
+          }
           payloads.forEach((pl, idx) => {
             const m = extrairMetricasJogador(pl, blocos);
-            m.rotuloPeriodo = `Temporada ${state.temporadasComparar[idx]}`;
+            const nj = Number(pl.resumo_filtrado?.jogos || 0);
+            m.rotuloPeriodo = state.mesmoNumeroJogos && state.jogosPadraoComparacao
+              ? `Temporada ${state.temporadasComparar[idx]} · primeiros ${nj} jogos`
+              : `Temporada ${state.temporadasComparar[idx]} (${nj} jogos)`;
             conjuntos.push(m);
           });
         } else if (state.escopo === 'comparacao') {
@@ -890,19 +1002,6 @@ export function abrirGeradorPublicacao({ tipo, data, temporadaAtual = '', clubeF
           const mA = extrairMetricasJogador(plA, blocos);
           mA.rotuloPeriodo = formatPeriodoLabel(state.periodo, tempParam);
           conjuntos.push(mA);
-        }
-
-        referencias.push({
-          label: `Foto — ${conjuntos[0].nome}`,
-          url: conjuntos[0].imagemUrl || `/api/img/player/${idEntidade}`,
-          filename: `foto-${conjuntos[0].nome.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`,
-        });
-        if (state.escopo === 'comparacao' && conjuntos[1]) {
-          referencias.push({
-            label: `Foto — ${conjuntos[1].nome}`,
-            url: conjuntos[1].imagemUrl || `/api/img/player/${state.comparado.id}`,
-            filename: `foto-${conjuntos[1].nome.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`,
-          });
         }
       }
 
@@ -1004,6 +1103,20 @@ export function abrirGeradorPublicacao({ tipo, data, temporadaAtual = '', clubeF
             }).join('')}
           </div>
           <small class="df-muted" style="display:block;margin-top:6px;">Selecionadas: ${state.temporadasComparar.length ? state.temporadasComparar.map(esc).join(' × ') : 'nenhuma'}</small>
+        </div>
+
+        <div class="sm-pub-section">
+          <label class="sm-pub-q">3. Comparar considerando o mesmo número de jogos?</label>
+          <div class="sm-pub-options sm-pub-cols-2">
+            <button type="button" class="sm-pub-opt ${state.mesmoNumeroJogos ? 'active' : ''}" data-mesmo-jogos="sim">
+              <strong>Sim — mesmo nº de jogos (Recomendado)</strong>
+              <small>Recorta todas as temporadas pelos primeiros N jogos da temporada mais curta (ex: 24 × 24 jogos, comparação 100% justa)</small>
+            </button>
+            <button type="button" class="sm-pub-opt ${!state.mesmoNumeroJogos ? 'active' : ''}" data-mesmo-jogos="nao">
+              <strong>Não — temporadas completas</strong>
+              <small>Usa todos os jogos disputados em cada temporada (priorizando médias por partida quando os totais diferirem)</small>
+            </button>
+          </div>
         </div>` : `
         <div class="sm-pub-section">
           <label class="sm-pub-q">2. Qual período de dados deseja utilizar?</label>
@@ -1123,21 +1236,42 @@ export function abrirGeradorPublicacao({ tipo, data, temporadaAtual = '', clubeF
     const { promptTexto, legenda, referencias } = state.resultado;
     return `
       <div class="sm-pub-mandatory-badge">
-        ✓ Prompt validado com: <strong>Logo e nome Futebol em Dados no topo</strong> · <strong>${ehClube ? 'Escudo oficial do clube' : 'Foto oficial do jogador'}</strong> · <strong>Linguagem simples sem termos técnicos</strong>
+        ✓ Prompt validado com: <strong>Logo e nome Futebol em Dados no topo (link público incluso)</strong> · <strong>${ehClube ? 'Escudo oficial do clube' : 'Foto oficial do jogador'}</strong> · <strong>Linguagem simples sem termos técnicos</strong>
       </div>
 
       <div class="sm-pub-section">
         <div class="sm-pub-res-head">
-          <label class="sm-pub-q" style="margin:0;">Imagens de referência para anexar na IA</label>
-          <small class="df-muted">Baixe e anexe junto ao prompt na sua IA de imagem/vídeo</small>
+          <label class="sm-pub-q" style="margin:0;">Abrir direto na IA</label>
+          <small class="df-muted">Copia o prompt automaticamente e abre a ferramenta escolhida</small>
+        </div>
+        <div class="sm-pub-ai-grid">
+          ${AI_TARGETS.map(ai => `
+            <button type="button" class="sm-pub-ai-btn sm-pub-ai-${ai.id}" data-open-ai="${ai.id}">
+              <div class="sm-pub-ai-top">
+                <strong>${esc(ai.label)}</strong>
+                <span class="sm-pub-ai-badge">${esc(ai.badge)}</span>
+              </div>
+              <small>${esc(ai.desc)} ↗</small>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="sm-pub-section">
+        <div class="sm-pub-res-head">
+          <label class="sm-pub-q" style="margin:0;">Enviar a logo sem precisar baixar</label>
+          <small class="df-muted">O link público já vai no prompt · ou clique abaixo e dê <strong>Ctrl+V</strong> direto no chat da IA</small>
         </div>
         <div class="sm-pub-refs">
           ${referencias.map(ref => `
             <div class="sm-pub-ref-card">
-              <img src="${esc(ref.url)}" alt="${esc(ref.label)}" class="${ref.ehLogo ? 'sm-pub-ref-logo' : ''}">
+              <img src="${esc(ref.url)}" alt="${esc(ref.label)}" class="sm-pub-ref-logo">
               <div class="sm-pub-ref-info">
                 <strong>${esc(ref.label)}</strong>
-                <a href="${esc(ref.url)}" download="${esc(ref.filename)}" class="sm-pub-dl-link">Baixar imagem ↓</a>
+                <div class="sm-pub-ref-actions">
+                  <button type="button" class="sm-pub-ref-btn sm-pub-ref-btn-primary" data-copy-img="${esc(ref.url)}">Copiar imagem (Ctrl+V)</button>
+                  <button type="button" class="sm-pub-ref-btn" data-copy-url="${esc(ref.publicUrl)}">Copiar link</button>
+                </div>
               </div>
             </div>
           `).join('')}
@@ -1149,7 +1283,7 @@ export function abrirGeradorPublicacao({ tipo, data, temporadaAtual = '', clubeF
           <label class="sm-pub-q" style="margin:0;">Prompt pronto para a IA de geração de imagens / vídeo</label>
           <button type="button" class="df-primary-btn" id="sm-pub-copy-prompt" style="min-height:34px;padding:6px 14px;font-size:12px;">Copiar prompt</button>
         </div>
-        <textarea id="sm-pub-prompt-out" class="sm-pub-textarea" rows="13" readonly>${esc(promptTexto)}</textarea>
+        <textarea id="sm-pub-prompt-out" class="sm-pub-textarea" rows="12" readonly>${esc(promptTexto)}</textarea>
       </div>
 
       <div class="sm-pub-section">
@@ -1295,6 +1429,10 @@ export function abrirGeradorPublicacao({ tipo, data, temporadaAtual = '', clubeF
       state.erroGeracao = '';
       render();
     }));
+    overlay.querySelectorAll('[data-mesmo-jogos]').forEach(b => b.addEventListener('click', () => {
+      state.mesmoNumeroJogos = b.dataset.mesmoJogos === 'sim';
+      render();
+    }));
     overlay.querySelector('#sm-pub-clear-comp')?.addEventListener('click', () => {
       state.comparado = null;
       render();
@@ -1366,6 +1504,65 @@ export function abrirGeradorPublicacao({ tipo, data, temporadaAtual = '', clubeF
     const btnCopyCap = overlay.querySelector('#sm-pub-copy-caption');
     btnCopyCap?.addEventListener('click', () => {
       copiarTexto(state.resultado.legenda, btnCopyCap, 'Copiar legenda', 'Legenda copiada!');
+    });
+
+    // Links rápidos para Gemini (Nano Banana), ChatGPT e Claude
+    overlay.querySelectorAll('[data-open-ai]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const ai = AI_TARGETS.find(x => x.id === btn.dataset.openAi);
+        if (!ai || !state.resultado) return;
+        const prompt = state.resultado.promptTexto;
+        await copiarTexto(
+          prompt,
+          null,
+          '',
+          ai.prefills && prompt.length <= 3200
+            ? `Abrindo ${ai.label} com o prompt preenchido (e também copiado na área de transferência).`
+            : `Prompt copiado! No ${ai.label}, pressione Ctrl+V para colar.`
+        );
+        window.open(ai.buildUrl(prompt), '_blank', 'noopener,noreferrer');
+      });
+    });
+
+    // Copiar imagem da logo direto para o clipboard (Ctrl+V na IA sem baixar arquivo!)
+    overlay.querySelectorAll('[data-copy-img]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const url = btn.dataset.copyImg;
+        const orig = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Copiando…';
+        try {
+          if (!navigator.clipboard?.write || typeof window.ClipboardItem === 'undefined') {
+            throw new Error('Navegador sem suporte a copiar imagem diretamente.');
+          }
+          const resp = await fetch(url);
+          const blob = await resp.blob();
+          let pngBlob = blob;
+          if (blob.type !== 'image/png') {
+            const bmp = await createImageBitmap(blob);
+            const canvas = document.createElement('canvas');
+            canvas.width = bmp.width;
+            canvas.height = bmp.height;
+            canvas.getContext('2d').drawImage(bmp, 0, 0);
+            pngBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+          }
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+          btn.textContent = '✓ Imagem copiada!';
+          window.DF?.toast('Logo copiada! Agora dê Ctrl+V direto no chat do Gemini, ChatGPT ou Claude.');
+          setTimeout(() => { btn.textContent = orig; btn.disabled = false; }, 2200);
+        } catch {
+          btn.textContent = orig;
+          btn.disabled = false;
+          await copiarTexto(PUBLIC_LOGO_URL, null, '', 'Não foi possível copiar o PNG; link público da logo foi copiado!');
+        }
+      });
+    });
+
+    // Copiar link público da logo
+    overlay.querySelectorAll('[data-copy-url]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        copiarTexto(btn.dataset.copyUrl, btn, 'Copiar link', 'Link público da logo copiado!');
+      });
     });
   }
 
