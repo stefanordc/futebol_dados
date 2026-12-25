@@ -74,8 +74,11 @@ def main() -> int:
         _publicar("forca_ligas_map_v1", analytics_contexto.obter_forca_ligas)
         _publicar("forca_clubes_map_v1", analytics_contexto.obter_forca_clubes)
 
-        # 3. Índice de talentos completo + snapshot leve da Home padrão
+        # 3. Índice de talentos completo + perfis individuais indexados + snapshot leve da Home padrão
         _publicar("indice_talentos_v3", analytics_talentos.obter_indice_talentos)
+        t_pf = time.monotonic()
+        n_perfis = db.write_player_profiles_cloud(analytics_talentos.obter_indice_talentos()["por_id"])
+        logger.info("OK %-38s | %8d perfis | %.2fs", "_talentos_perfis (tabela indexada)", n_perfis, time.monotonic() - t_pf)
         _publicar(
             "home_talentos_default_v1",
             lambda: queries_bq._listar_talentos_impl(

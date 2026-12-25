@@ -518,15 +518,18 @@ def detalhe_jogador(
     if not all_rows and not meta_rows:
         return None
 
-    # Obtém perfil do índice de talentos instantaneamente se já estiver quente em RAM/disco
+    # Obtém perfil do índice de talentos instantaneamente (RAM -> disco -> tabela indexada na nuvem)
     perfil = None
     if db.is_cached_in_memory("indice_talentos_v3"):
         perfil = analytics_talentos.obter_indice_talentos()["por_id"].get(jid)
     else:
-        # Tenta carregar do .pkl em disco sem travar em rebuild pesado se não existir
         pkl_p, _ = db._disk_paths("indice_talentos_v3")
         if pkl_p.is_file():
             perfil = analytics_talentos.obter_indice_talentos()["por_id"].get(jid)
+        else:
+            perfil = db.read_player_profile_cloud(jid)
+            if perfil is None:
+                perfil = analytics_talentos.obter_indice_talentos()["por_id"].get(jid)
 
     tem_modelo_talento = perfil is not None
     mapas = _mapas_nomes()
@@ -1806,7 +1809,6 @@ def detalhe_clube(
             ORDER BY data_partida DESC, timestamp_inicio DESC
             LIMIT 30
         """, cache_key=f"cl_jogos_v2_{id_clube}_{temp_ativa}{lim_tag}"),
-        "indice_id": lambda: analytics_talentos.obter_indice_talentos()["por_id"],
     })
 
     mapas = _mapas_nomes()
@@ -1830,7 +1832,13 @@ def detalhe_clube(
         except Exception:
             pass
     elenco_rows = par_dados["elenco"]
-    indice_id = par_dados["indice_id"]
+    pkl_idx, _ = db._disk_paths("indice_talentos_v3")
+    if db.is_cached_in_memory("indice_talentos_v3") or pkl_idx.is_file():
+        indice_id = analytics_talentos.obter_indice_talentos()["por_id"]
+    else:
+        indice_id = db.read_player_profiles_cloud([e["id_jogador"] for e in elenco_rows if e.get("id_jogador") is not None])
+        if not indice_id and elenco_rows:
+            indice_id = analytics_talentos.obter_indice_talentos()["por_id"]
     total_min_clube = sum(int(e.get("minutos") or 0) for e in elenco_rows) or 1
     min_sub21 = 0
     min_sub23 = 0

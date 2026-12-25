@@ -57,6 +57,7 @@ DEFAULT_TTL = 86400.0  # 24 horas (limpável a qualquer momento pelo botão Atua
 MAX_STALE_EXTRA = 86400.0 * 14  # serve stale instantaneamente e revalida em segundo plano
 
 CLOUD_CACHE_TABLE = "_app_cache"
+CLOUD_PROFILES_TABLE = "_talentos_perfis"
 _CLOUD_TABLE_READY = False
 _CLOUD_TABLE_LOCK = threading.Lock()
 
@@ -208,6 +209,63 @@ def write_cloud_cache(chave: str, valor: Any) -> int:
         _CACHE[chave] = (time.monotonic(), valor)
     _write_disk(chave, valor)
     return len(blob)
+
+
+def read_player_profile_cloud(id_jogador: int) -> dict[str, Any] | None:
+    """Lê o perfil pré-computado de 1 jogador em `futebol.main._talentos_perfis` (~150ms, ~2KB)."""
+    res = read_player_profiles_cloud([int(id_jogador)])
+    return res.get(int(id_jogador))
+
+
+def read_player_profiles_cloud(ids_jogadores: list[int]) -> dict[int, dict[str, Any]]:
+    """Lê perfis pré-computados de um conjunto de jogadores em 1 única query leve."""
+    ids = sorted({int(x) for x in ids_jogadores if x is not None})
+    if not ids:
+        return {}
+    try:
+        id_list = ",".join(str(x) for x in ids)
+        rows = get_client().consultar(
+            f"SELECT id_jogador, payload FROM {tbl(CLOUD_PROFILES_TABLE)} "
+            f"WHERE id_jogador IN ({id_list})"
+        )
+        out: dict[int, dict[str, Any]] = {}
+        for r in rows:
+            if r.get("id_jogador") is not None and r.get("payload") is not None:
+                out[int(r["id_jogador"])] = pickle.loads(gzip.decompress(bytes(r["payload"])))
+        return out
+    except Exception:
+        return {}
+
+
+def write_player_profiles_cloud(por_id: dict[int, dict[str, Any]]) -> int:
+    """Grava todos os perfis individuais em lote na tabela indexada `_talentos_perfis`."""
+    import pyarrow as pa
+
+    client = get_client()
+    ids_col: list[int] = []
+    blobs_col: list[bytes] = []
+    for jid, perf in por_id.items():
+        ids_col.append(int(jid))
+        blobs_col.append(gzip.compress(pickle.dumps(perf, protocol=pickle.HIGHEST_PROTOCOL), compresslevel=5))
+
+    arrow_tbl = pa.table({
+        "id_jogador": pa.array(ids_col, type=pa.int64()),
+        "payload": pa.array(blobs_col, type=pa.binary()),
+    })
+    tmp_name = "_tmp_talentos_perfis"
+    ref = tbl(CLOUD_PROFILES_TABLE)
+    with client._write_lock:
+        cur = client._cursor()
+        try:
+            cur.register(tmp_name, arrow_tbl)
+            cur.execute(
+                f"CREATE OR REPLACE TABLE {ref} AS "
+                f"SELECT id_jogador, payload, CURRENT_TIMESTAMP AS atualizado_em FROM {tmp_name}"
+            )
+            cur.unregister(tmp_name)
+        finally:
+            cur.close()
+    return len(ids_col)
 
 
 def _schedule_swr(chave: str, fn: Callable[[], Any], persist_disk: bool) -> None:
