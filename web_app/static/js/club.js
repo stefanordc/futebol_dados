@@ -3,7 +3,7 @@ import {
   esc, fmtNum, fmtInt, fmtMoney, fmtDate, ratingClass,
   avatarJogador, escudoClube, badgeIdade, montarEditorNome
 } from './ui.js';
-import { abrirGeradorPublicacao } from './publicacao.js?v=fd-v4';
+import { abrirGeradorPublicacao } from './publicacao.js?v=fd-v5';
 
 const root = document.getElementById('conteudo');
 const idClube = Number(location.pathname.split('/').filter(Boolean).pop());

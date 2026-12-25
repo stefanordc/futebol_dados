@@ -235,6 +235,79 @@ def listar_talentos(
     ordem: str = "desc",
     limite: int = 100,
 ) -> dict[str, Any]:
+    eh_home_padrao = (
+        faixa_etaria == "jovens"
+        and idade_max is None
+        and not apenas_treino
+        and not posicao
+        and not campeonato_id
+        and not temporada
+        and not nacionalidade
+        and int(min_minutos or 0) == 180
+        and not busca
+        and not busca_jogador
+        and not busca_clube
+        and ordenar == "potencial"
+        and ordem == "desc"
+        and int(limite or 100) == 120
+    )
+    if eh_home_padrao:
+        return db.cached_compute(
+            "home_talentos_default_v1",
+            lambda: _listar_talentos_impl(
+                idade_max=idade_max,
+                faixa_etaria=faixa_etaria,
+                apenas_treino=apenas_treino,
+                posicao=posicao,
+                campeonato_id=campeonato_id,
+                temporada=temporada,
+                nacionalidade=nacionalidade,
+                min_minutos=min_minutos,
+                busca=busca,
+                busca_jogador=busca_jogador,
+                busca_clube=busca_clube,
+                ordenar=ordenar,
+                ordem=ordem,
+                limite=limite,
+            ),
+            persist_disk=True,
+            cloud_cache=True,
+        )
+    return _listar_talentos_impl(
+        idade_max=idade_max,
+        faixa_etaria=faixa_etaria,
+        apenas_treino=apenas_treino,
+        posicao=posicao,
+        campeonato_id=campeonato_id,
+        temporada=temporada,
+        nacionalidade=nacionalidade,
+        min_minutos=min_minutos,
+        busca=busca,
+        busca_jogador=busca_jogador,
+        busca_clube=busca_clube,
+        ordenar=ordenar,
+        ordem=ordem,
+        limite=limite,
+    )
+
+
+def _listar_talentos_impl(
+    *,
+    idade_max: float | None = 25.0,
+    faixa_etaria: str | None = None,
+    apenas_treino: bool = False,
+    posicao: str | None = None,
+    campeonato_id: int | None = None,
+    temporada: str | None = None,
+    nacionalidade: str | None = None,
+    min_minutos: int = 180,
+    busca: str | None = None,
+    busca_jogador: str | None = None,
+    busca_clube: str | None = None,
+    ordenar: str = "potencial",
+    ordem: str = "desc",
+    limite: int = 100,
+) -> dict[str, Any]:
     paralelo = db.run_parallel({
         "indice": lambda: analytics_talentos.obter_indice_talentos()["lista"],
         "kpis": resumo_painel,

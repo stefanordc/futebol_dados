@@ -99,7 +99,7 @@
     <div class="df-mobile-backdrop" id="df-backdrop" hidden></div>
     <aside class="df-sidebar-nav" id="df-sidebar" aria-label="Navegação principal">
       <a href="/" class="df-brand" aria-label="Futebol em Dados — início">
-        <img class="df-brand-logo" src="/static/img/logo-mark.png?v=fd-v1" alt="Futebol em Dados" width="42" height="42" data-df-improved="1">
+        <img class="df-brand-logo" src="/static/img/logo-mark.png?v=fd-v5" alt="Futebol em Dados" width="42" height="42" data-df-improved="1">
         <span class="df-brand-label">FUTEBOL<span>EM DADOS</span></span>
       </a>
       <div class="df-side-caption">SCOUTING & DADOS</div>
@@ -132,7 +132,7 @@
         </label>
         <div id="sm-search-dropdown" class="sm-search-dropdown" hidden></div>
       </div>
-      <button class="df-icon-button" id="sm-refresh-bq" type="button" title="Recarregar dados do BigQuery" aria-label="Recarregar dados do BigQuery">${icon('refresh', 18)}</button>
+      <button class="df-icon-button" id="sm-refresh-bq" type="button" title="Atualizar dados" aria-label="Atualizar dados">${icon('refresh', 18)}</button>
       <button class="df-icon-button" id="df-theme-btn" type="button" title="Alternar tema" aria-label="Alternar tema">${icon(theme() === 'dark' ? 'sun' : 'moon')}</button>
     </div>`;
 
@@ -177,7 +177,7 @@
     refreshBtn.classList.add('sm-spin');
     try {
       await fetch('/api/cache/limpar', { method: 'POST' });
-      window.DF.toast('Cache limpo! Buscando dados atualizados do BigQuery…');
+      window.DF.toast('Cache atualizado! Recarregando dados…');
       setTimeout(() => location.reload(), 350);
     } catch {
       refreshBtn.classList.remove('sm-spin');

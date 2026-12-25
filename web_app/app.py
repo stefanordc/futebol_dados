@@ -693,8 +693,17 @@ def api_transferencia_simular(
 @app.middleware("http")
 async def cache_static(request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/static/"):
-        response.headers["Cache-Control"] = "no-cache"
+    path = request.url.path
+    if path.startswith("/static/"):
+        if "v=" in str(request.url.query):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "public, max-age=3600, stale-while-revalidate=86400"
+    elif request.method == "GET" and response.status_code == 200:
+        if path.startswith("/api/") and not path.startswith("/api/img/"):
+            response.headers["Cache-Control"] = "public, max-age=60, s-maxage=300, stale-while-revalidate=3600"
+        elif not path.startswith("/api/"):
+            response.headers["Cache-Control"] = "public, max-age=60, s-maxage=300, stale-while-revalidate=3600"
     return response
 
 

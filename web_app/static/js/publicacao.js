@@ -518,7 +518,7 @@ function montarPromptFinal(cfg, conjuntos) {
     `   - Posicionar no topo uma barra editorial limpa e discreta com a LOGO OFICIAL plana e o nome "FUTEBOL EM DADOS", separado do restante da arte por uma linha fina de 1px.`,
     `   - Link público da logo oficial (PNG): ${PUBLIC_LOGO_URL}`,
     `   - Link público do emblema circular (PNG): ${PUBLIC_LOGO_MARK_URL}`,
-    `   - Reproduza a logo de forma plana e fiel à referência (pelo link público ou imagem colada na conversa): bola estilizada em azul-marinho com nós em azul ciano e barras crescentes em verde esmeralda (#13B27C) + texto "FUTEBOL EM DADOS". NÃO adicione brilhos, halos luminosos, efeitos 3D nem textos extras abaixo da logo (ex: não inventar "Análise Estatística").`,
+    `   - Reproduza a logo de forma plana e fiel à referência (pelo link público ou imagem colada na conversa): elmo espartano estilizado em azul-marinho escuro com crista formada por barras e gráfico de linha em azul ciano e verde esmeralda (#13B27C) e padrão de bola de futebol na base, acompanhado do texto "FUTEBOL" em azul-marinho e "EM DADOS" em verde esmeralda. NÃO adicione brilhos, halos luminosos, efeitos 3D nem textos extras abaixo da logo (ex: não inventar "Análise Estatística").`,
     ``,
     `2. IMAGEM PRINCIPAL OBRIGATÓRIA:`,
     cfg.escopo === 'comparacao' && secundario

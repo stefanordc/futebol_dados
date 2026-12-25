@@ -73,6 +73,14 @@ jobs:
             python -u main.py
           fi
 
+      - name: Atualizar cache pré-computado na nuvem (MotherDuck _app_cache)
+        if: ${{ inputs.somente_teste_email != true }}
+        env:
+          MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
+          MOTHERDUCK_DB: "futebol"
+          PYTHONUNBUFFERED: "1"
+        run: python -u web_app/scripts/aquecer_cache_nuvem.py
+
       - name: Enviar e-mail com resumo dos jogos inseridos
         if: always()
         env:

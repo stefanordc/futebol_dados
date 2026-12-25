@@ -6,7 +6,7 @@ import {
   svgRadar, svgCurvaProjecao, svgShotmapSofascore, legendaShotmap, montarEditorNome
 } from './ui.js';
 import { disposeAllCharts, renderCoreLineCharts, renderFullAnalyticsCharts } from './jogador-charts.js';
-import { abrirGeradorPublicacao } from './publicacao.js?v=fd-v4';
+import { abrirGeradorPublicacao } from './publicacao.js?v=fd-v5';
 
 const root = document.getElementById('conteudo');
 const idJogador = Number(location.pathname.split('/').filter(Boolean).pop());

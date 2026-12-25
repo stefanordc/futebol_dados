@@ -1,5 +1,5 @@
 /** Favicon padrão do site (bola / logo). */
-export const SITE_FAVICON = "/static/img/favicon.png?v=fd-v1";
+export const SITE_FAVICON = "/static/img/favicon.png?v=fd-v5";
 
 function applyHref(href) {
   let link = document.querySelector('link[rel="icon"]');

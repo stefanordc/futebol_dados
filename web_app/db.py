@@ -10,8 +10,10 @@ Recursos de performance:
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
+import logging
 import os
 import pickle
 import sys
@@ -21,6 +23,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
+
+logger = logging.getLogger("db_cache")
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DIR = Path(__file__).resolve().parent
@@ -51,6 +55,32 @@ _EXECUTOR = ThreadPoolExecutor(max_workers=12, thread_name_prefix="md_pool")
 _SWR_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="md_swr")
 DEFAULT_TTL = 86400.0  # 24 horas (limpável a qualquer momento pelo botão Atualizar)
 MAX_STALE_EXTRA = 86400.0 * 14  # serve stale instantaneamente e revalida em segundo plano
+
+CLOUD_CACHE_TABLE = "_app_cache"
+_CLOUD_TABLE_READY = False
+_CLOUD_TABLE_LOCK = threading.Lock()
+
+# Chaves analíticas pesadas pré-computadas em MotherDuck `_app_cache` (carregam em ms no Vercel/cold start)
+CLOUD_CACHE_KEYS: set[str] = {
+    "home_talentos_default_v1",
+    "indice_talentos_v3",
+    "painel_idades_engine_v1",
+    "forca_ligas_map_v1",
+    "forca_clubes_map_v1",
+    "mapas_nomes_oficiais_v2",
+    "catalogo_jogadores_mem_v3",
+    "catalogo_tecnicos_mem_v7_None_None",
+    "q:resumo_painel_meta_v1",
+    "q:listar_ligas_v1",
+    "q:clubes_list_v2_None_None",
+    "q:jogos_None_None_None_100",
+    "q:jogos_None_None_None_80",
+    "q:col_avanc_v1_None_None_None",
+    "q:fis_res_v1_None_None",
+    "q:fis_cl_v1_None_None",
+    "q:fis_lg_v1_None_None",
+    "q:fis_ind_v1_None_None_None",
+}
 
 
 def get_client() -> MotherDuckClient:
@@ -129,6 +159,57 @@ def _write_disk(chave: str, valor: Any) -> None:
         pass
 
 
+def _ensure_cloud_cache_table() -> None:
+    global _CLOUD_TABLE_READY
+    if _CLOUD_TABLE_READY:
+        return
+    with _CLOUD_TABLE_LOCK:
+        if _CLOUD_TABLE_READY:
+            return
+        try:
+            get_client().executar(
+                f"CREATE TABLE IF NOT EXISTS {tbl(CLOUD_CACHE_TABLE)} ("
+                f"chave VARCHAR PRIMARY KEY, "
+                f"payload BLOB, "
+                f"atualizado_em TIMESTAMP"
+                f")"
+            )
+            _CLOUD_TABLE_READY = True
+        except Exception as exc:
+            logger.warning("Não foi possível garantir tabela %s: %s", CLOUD_CACHE_TABLE, exc)
+
+
+def _read_cloud_cache(chave: str) -> tuple[bool, Any]:
+    """Lê snapshot comprimido pré-computado de `futebol.main._app_cache` (Level 3 cache)."""
+    try:
+        rows = get_client().consultar(
+            f"SELECT payload FROM {tbl(CLOUD_CACHE_TABLE)} WHERE chave = ? LIMIT 1",
+            [chave],
+        )
+        if not rows or rows[0].get("payload") is None:
+            return False, None
+        raw = bytes(rows[0]["payload"])
+        val = pickle.loads(gzip.decompress(raw))
+        return True, val
+    except Exception:
+        return False, None
+
+
+def write_cloud_cache(chave: str, valor: Any) -> int:
+    """Grava snapshot comprimido (gzip+pickle) em `futebol.main._app_cache` e no cache local."""
+    _ensure_cloud_cache_table()
+    blob = gzip.compress(pickle.dumps(valor, protocol=pickle.HIGHEST_PROTOCOL), compresslevel=6)
+    get_client().executar(
+        f"INSERT OR REPLACE INTO {tbl(CLOUD_CACHE_TABLE)} (chave, payload, atualizado_em) "
+        f"VALUES (?, ?, CURRENT_TIMESTAMP)",
+        [chave, blob],
+    )
+    with _CACHE_LOCK:
+        _CACHE[chave] = (time.monotonic(), valor)
+    _write_disk(chave, valor)
+    return len(blob)
+
+
 def _schedule_swr(chave: str, fn: Callable[[], Any], persist_disk: bool) -> None:
     with _SWR_INFLIGHT_LOCK:
         if chave in _SWR_INFLIGHT:
@@ -167,7 +248,9 @@ def cached_compute(
     *,
     ttl: float = DEFAULT_TTL,
     persist_disk: bool = True,
+    cloud_cache: bool = False,
 ) -> Any:
+    usar_cloud = cloud_cache or (chave in CLOUD_CACHE_KEYS)
     agora = time.monotonic()
     if ttl > 0:
         with _CACHE_LOCK:
@@ -200,6 +283,14 @@ def cached_compute(
                     if stale:
                         _schedule_swr(chave, fn, persist_disk)
                     return disk_val
+            if usar_cloud:
+                ok_c, cloud_val = _read_cloud_cache(chave)
+                if ok_c:
+                    with _CACHE_LOCK:
+                        _CACHE[chave] = (time.monotonic(), cloud_val)
+                    if persist_disk:
+                        _write_disk(chave, cloud_val)
+                    return cloud_val
 
         resultado = fn()
         if ttl > 0:
