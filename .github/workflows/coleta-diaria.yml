@@ -2,8 +2,9 @@ name: "Coleta Diária de Jogos (main.py)"
 
 on:
   schedule:
-    # 07:00 UTC = 04:00 Horário de Brasília (BRT, UTC-3) todos os dias
-    - cron: "0 7 * * *"
+    # Todos os dias às 04:05 no fuso de São Paulo (minuto :05 evita pico global da hora cheia)
+    - cron: "5 4 * * *"
+      timezone: "America/Sao_Paulo"
   workflow_dispatch:
     inputs:
       somente_teste_email:
@@ -26,6 +27,8 @@ jobs:
     name: Coletar jogos novos e enviar relatório por e-mail
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    env:
+      TZ: "America/Sao_Paulo"
 
     steps:
       - name: Checkout do repositório
