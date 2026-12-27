@@ -2199,6 +2199,11 @@ def _formatar_linha_jogo_email(j: dict) -> str:
 
 
 def enviar_email_coleta(modo_teste: bool = False) -> int:
+    try:
+        from motherduck_db import _carregar_env_local
+        _carregar_env_local()
+    except Exception:
+        pass
     gmail_user = (os.environ.get("GMAIL_USER") or DEFAULT_EMAIL).strip()
     email_to = (os.environ.get("EMAIL_TO") or gmail_user).strip()
     app_password = "".join((os.environ.get("GMAIL_APP_PASSWORD") or "").split())

@@ -1,10 +1,9 @@
 name: "Coleta Diária de Jogos (main.py)"
 
 on:
-  schedule:
-    # Todos os dias às 04:05 no fuso de São Paulo (minuto :05 evita pico global da hora cheia)
-    - cron: "5 4 * * *"
-      timezone: "America/Sao_Paulo"
+  # Execução diária automatizada movida para o Agendador de Tarefas do Windows (executar_coleta_diaria.ps1),
+  # pois o Sofascore bloqueia IPs de datacenter (Azure/ubuntu-latest) com HTTP 403.
+  # Mantido workflow_dispatch para execução/teste manual sob demanda.
   workflow_dispatch:
     inputs:
       somente_teste_email:

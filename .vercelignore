@@ -5,6 +5,7 @@ __pycache__
 *.pyc
 *.log
 *.zip
+*.ps1
 campeonatos.txt
 id_jogos*.txt
 backups_logs
