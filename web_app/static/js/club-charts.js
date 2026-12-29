@@ -644,13 +644,15 @@ export function renderClubCharts(root, data) {
           return `<strong>${d.name}</strong><br/>Finalizações: <strong>${fmtInt(d.value)}</strong> (${p.percent}%)<br/>Gols: <strong>${fmtInt(d.gols)}</strong> · xG: <strong>${fmtNum(d.xg, 2)}</strong>`;
         },
       },
-      legend: { bottom: 0, textStyle: { color: P.muted, fontSize: 11 } },
+      legend: { type: 'scroll', bottom: 0, textStyle: { color: P.muted, fontSize: 11 }, pageIconColor: P.orange, pageTextStyle: { color: P.muted } },
       series: [{
         type: 'pie',
-        radius: ['42%', '70%'],
-        center: ['50%', '43%'],
+        radius: ['40%', '66%'],
+        center: ['50%', '44%'],
+        avoidLabelOverlap: true,
         itemStyle: { borderRadius: 7, borderColor: P.surface, borderWidth: 2 },
-        label: { color: P.text, fontSize: 11, formatter: '{b}: {d}%' },
+        label: { color: P.text, fontSize: 10.5, formatter: p => p.percent >= 3 ? `${p.name}: ${p.percent}%` : '' },
+        labelLine: { length: 10, length2: 8 },
         data: items,
       }],
     };

@@ -3,9 +3,9 @@ import {
   esc, fmtNum, fmtInt, fmtMoney, fmtDate, ratingClass,
   avatarJogador, escudoClube, logoLiga, badgeIdade, badgeTendencia, badgePapelModelo,
   bandeiraPais, fmtAltura,
-  svgRadar, svgCurvaProjecao, svgShotmapSofascore, legendaShotmap, montarEditorNome
-} from './ui.js';
-import { disposeAllCharts, renderCoreLineCharts, renderFullAnalyticsCharts } from './jogador-charts.js?v=fd-v6';
+  svgRadar, svgCurvaProjecao, svgShotmapSofascore, svgGolMapaChutes, legendaShotmap, montarEditorNome
+} from './ui.js?v=fd-v7';
+import { disposeAllCharts, renderCoreLineCharts, renderFullAnalyticsCharts } from './jogador-charts.js?v=fd-v7';
 import { abrirGeradorPublicacao } from './publicacao.js?v=fd-v5';
 
 const root = document.getElementById('conteudo');
@@ -19,6 +19,7 @@ let ultimoPayload = null;
 let paginaPartidas = 1;
 const PARTIDAS_POR_PAGINA = 20;
 let filtroShotmap = 'todas'; // 'todas' | 'gol' | 'certas' | 'erradas' | 'trave'
+let filtroGol = { desfecho: '', corpo: '', situacao: '', regiao: '' };
 
 function metricTile(label, val, sub = '', cor = '') {
   return `<div class="sm-metric-tile"><span>${esc(label)}</span><strong${cor ? ` style="color:${cor}"` : ''}>${val}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}</div>`;
@@ -627,6 +628,66 @@ function render(data) {
         </section>
       </div>
 
+      <!-- NOVO: Mapa Frontal do Gol (com filtros combinados) + Probabilidades por Jogo (IC 95%) -->
+      <div class="sm-grid-2">
+        <section class="sm-card">
+          <div class="sm-card-head">
+            <div>
+              <h2>Mapa dos Chutes no Gol (Visão Frontal)</h2>
+              <small>Combine desfecho, parte do corpo, situação e região no gol · passe o mouse sobre cada chute</small>
+            </div>
+            <button type="button" class="df-secondary-btn" id="sm-gol-limpar" style="min-height:30px;padding:0 10px;font-size:11px;display:none;">Limpar filtros</button>
+          </div>
+          <div class="sm-goal-filters">
+            <div class="sm-field">
+              <label for="gf-desfecho">Desfecho</label>
+              <select id="gf-desfecho">
+                <option value="">Todos os desfechos</option>
+                ${(data.finalizacoes_resumo?.por_desfecho || []).map(x => `<option value="${esc(x.label)}" ${filtroGol.desfecho === x.label ? 'selected' : ''}>${esc(x.label)} (${fmtInt(x.total)})</option>`).join('')}
+              </select>
+            </div>
+            <div class="sm-field">
+              <label for="gf-corpo">Parte do Corpo</label>
+              <select id="gf-corpo">
+                <option value="">Todas as partes</option>
+                ${(data.finalizacoes_resumo?.por_parte_corpo || []).map(x => `<option value="${esc(x.label)}" ${filtroGol.corpo === x.label ? 'selected' : ''}>${esc(x.label)} (${fmtInt(x.total)})</option>`).join('')}
+              </select>
+            </div>
+            <div class="sm-field">
+              <label for="gf-situacao">Situação</label>
+              <select id="gf-situacao">
+                <option value="">Todas as situações</option>
+                ${(data.finalizacoes_resumo?.por_situacao || []).map(x => `<option value="${esc(x.label)}" ${filtroGol.situacao === x.label ? 'selected' : ''}>${esc(x.label)} (${fmtInt(x.total)})</option>`).join('')}
+              </select>
+            </div>
+            <div class="sm-field">
+              <label for="gf-regiao">Região no Gol</label>
+              <select id="gf-regiao">
+                <option value="">Todas as regiões</option>
+                ${(data.finalizacoes_resumo?.por_regiao_gol || []).map(x => `<option value="${esc(x.label)}" ${filtroGol.regiao === x.label ? 'selected' : ''}>${esc(x.label)} (${fmtInt(x.total)})</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div id="sm-gol-mapa-slot"></div>
+        </section>
+
+        <section class="sm-card">
+          <div class="sm-card-head">
+            <div>
+              <h2>${esc(data.probabilidades_jogo?.titulo || 'Probabilidades por Jogo (IC 95%)')}</h2>
+              <small>${esc(data.probabilidades_jogo?.subtitulo || 'Estimativa com intervalo de confiança de 95% (Wilson)')}</small>
+            </div>
+            <span class="df-count">IC 95% · ${fmtInt(data.probabilidades_jogo?.amostra_jogos || 0)} jogos</span>
+          </div>
+          <div id="ch-prob-ic95" class="sm-echart-lg"></div>
+          <div class="sm-kpi-strip">
+            <span class="sm-kpi-chip">Método: <strong>Wilson Score (95%)</strong></span>
+            <span class="sm-kpi-chip">Perfil: <strong>${esc(a.posicao || 'Atleta')}</strong></span>
+            <span class="sm-kpi-chip">Leitura: <strong>ponto = estimativa · barra = margem IC 95%</strong></span>
+          </div>
+        </section>
+      </div>
+
       <!-- Passes & Construção + Dribles & Condução -->
       <div class="sm-grid-2">
         <section class="sm-card">
@@ -1157,6 +1218,61 @@ function render(data) {
       temporadaAtual: temporadaAtiva || (opcoesTemp[0] || ''),
       clubeFiltroAtual: clubeAtivo || '',
     });
+  });
+
+  // Mapa Frontal do Gol interativo com os 4 filtros combinados
+  const golSlot = root.querySelector('#sm-gol-mapa-slot');
+  const btnGolLimpar = root.querySelector('#sm-gol-limpar');
+  const renderGolMapa = () => {
+    if (!golSlot) return;
+    const filtradas = fins.filter(f => {
+      if (filtroGol.desfecho && f.desfecho !== filtroGol.desfecho) return false;
+      if (filtroGol.corpo && f.parte_do_corpo !== filtroGol.corpo) return false;
+      if (filtroGol.situacao && f.situacao !== filtroGol.situacao) return false;
+      if (filtroGol.regiao && f.regiao_no_gol !== filtroGol.regiao) return false;
+      return true;
+    });
+    const ativo = Boolean(filtroGol.desfecho || filtroGol.corpo || filtroGol.situacao || filtroGol.regiao);
+    if (btnGolLimpar) btnGolLimpar.style.display = ativo ? 'inline-flex' : 'none';
+
+    const comCoord = filtradas.filter(f => {
+      const y = Number(f.coord_gol_y), z = Number(f.coord_gol_z);
+      return f.coord_gol_y != null && f.coord_gol_z != null && Number.isFinite(y) && Number.isFinite(z) && y >= 0 && y <= 100 && z >= 0 && z <= 100;
+    });
+    const golsF = filtradas.filter(f => f.desfecho === 'Gol').length;
+    const xgF = filtradas.reduce((acc, f) => acc + Number(f.xg || 0), 0);
+    const xgotF = filtradas.reduce((acc, f) => acc + Number(f.xgot || 0), 0);
+    const convF = filtradas.length ? (golsF * 100 / filtradas.length) : 0;
+
+    golSlot.innerHTML = `
+      ${svgGolMapaChutes(comCoord)}
+      ${legendaShotmap()}
+      <div class="sm-kpi-strip">
+        <span class="sm-kpi-chip">Finalizações: <strong>${fmtInt(filtradas.length)}</strong>${comCoord.length < filtradas.length ? ` <small>(${fmtInt(comCoord.length)} no mapa)</small>` : ''}</span>
+        <span class="sm-kpi-chip">Gols: <strong style="color:var(--df-win)">${fmtInt(golsF)}</strong> (${fmtNum(convF, 1)}%)</span>
+        <span class="sm-kpi-chip">xG: <strong style="color:var(--df-orange)">${fmtNum(xgF, 2)}</strong></span>
+        <span class="sm-kpi-chip">xGOT: <strong>${fmtNum(xgotF, 2)}</strong></span>
+      </div>`;
+  };
+  renderGolMapa();
+
+  const bindGolSel = (id, key) => {
+    root.querySelector(id)?.addEventListener('change', ev => {
+      filtroGol[key] = ev.target.value;
+      renderGolMapa();
+    });
+  };
+  bindGolSel('#gf-desfecho', 'desfecho');
+  bindGolSel('#gf-corpo', 'corpo');
+  bindGolSel('#gf-situacao', 'situacao');
+  bindGolSel('#gf-regiao', 'regiao');
+  btnGolLimpar?.addEventListener('click', () => {
+    filtroGol = { desfecho: '', corpo: '', situacao: '', regiao: '' };
+    ['#gf-desfecho', '#gf-corpo', '#gf-situacao', '#gf-regiao'].forEach(s => {
+      const el = root.querySelector(s);
+      if (el) el.value = '';
+    });
+    renderGolMapa();
   });
 
   // Eventos dos filtros Temporada & Clube

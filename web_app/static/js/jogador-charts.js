@@ -598,13 +598,15 @@ export function renderFullAnalyticsCharts(root, data) {
           return `<strong>${d.name}</strong><br/>Total: <strong>${fmtInt(d.value)}</strong> (${p.percent}%)${extra}`;
         },
       },
-      legend: { bottom: 0, textStyle: { color: P.muted, fontSize: 11 } },
+      legend: { type: 'scroll', bottom: 0, textStyle: { color: P.muted, fontSize: 11 }, pageIconColor: P.orange, pageTextStyle: { color: P.muted } },
       series: [{
         type: 'pie',
-        radius: ['42%', '70%'],
+        radius: ['40%', '66%'],
         center: ['50%', '44%'],
+        avoidLabelOverlap: true,
         itemStyle: { borderRadius: 7, borderColor: P.surface, borderWidth: 2 },
-        label: { color: P.text, fontSize: 11, formatter: '{b}: {d}%' },
+        label: { color: P.text, fontSize: 10.5, formatter: p => p.percent >= 3 ? `${p.name}: ${p.percent}%` : '' },
+        labelLine: { length: 10, length2: 8 },
         data: items,
       }],
     };
@@ -624,6 +626,125 @@ export function renderFullAnalyticsCharts(root, data) {
       drawFinBreak(btn.dataset.finTab);
     });
   });
+
+  // D2. Probabilidades por Jogo / Evento com Intervalo de Confiança de 95% (Forest Plot ECharts)
+  const elProb = root.querySelector('#ch-prob-ic95');
+  const probData = data.probabilidades_jogo || {};
+  const probItens = probData.itens || [];
+  if (elProb) {
+    if (!probItens.length) {
+      emptyBox(elProb, 'Amostra insuficiente para calcular probabilidades com intervalo de confiança de 95%.');
+    } else {
+      const cats = probItens.map(x => x.label);
+      const customData = probItens.map((x, idx) => [idx, x.prob_pct, x.ic_inf_pct, x.ic_sup_pct, x.cor || P.orange]);
+      const hDin = Math.max(330, probItens.length * 40 + 54);
+      elProb.style.height = `${hDin}px`;
+      createChart(elProb, {
+        tooltip: {
+          ...baseTooltip(P, 'axis'),
+          axisPointer: { type: 'shadow' },
+          formatter: params => {
+            const idx = params[0].dataIndex;
+            const item = probItens[idx];
+            return `<strong>${item.label}</strong><br/>
+              <span style="opacity:.8">${item.desc}</span><br/>
+              Probabilidade estimada: <strong style="color:${item.cor || P.orange}">${fmtNum(item.prob_pct, 1)}%</strong><br/>
+              IC 95% (Wilson): <strong>${fmtNum(item.ic_inf_pct, 1)}% — ${fmtNum(item.ic_sup_pct, 1)}%</strong><br/>
+              Amostra: <strong>${fmtInt(item.sucessos)} / ${fmtInt(item.tentativas)}</strong> (${item.unidade})`;
+          },
+        },
+        grid: { left: 185, right: 112, top: 18, bottom: 32 },
+        xAxis: {
+          type: 'value',
+          min: 0,
+          max: 100,
+          splitLine: { lineStyle: { color: P.grid, type: 'dashed' } },
+          axisLabel: { color: P.muted, fontSize: 10.5, formatter: '{value}%' },
+        },
+        yAxis: {
+          type: 'category',
+          inverse: true,
+          data: cats,
+          axisLine: { lineStyle: { color: P.grid } },
+          axisLabel: { color: P.text, fontSize: 11, fontWeight: 650, width: 175, overflow: 'truncate' },
+        },
+        series: [
+          {
+            name: 'Intervalo de Confiança 95%',
+            type: 'custom',
+            renderItem: (params, api) => {
+              const yIdx = api.value(0);
+              const val = api.value(1);
+              const lo = api.value(2);
+              const hi = api.value(3);
+              const cor = probItens[yIdx]?.cor || P.orange;
+              const pVal = api.coord([val, yIdx]);
+              const pLo = api.coord([lo, yIdx]);
+              const pHi = api.coord([hi, yIdx]);
+              const pZero = api.coord([0, yIdx]);
+              const pMax = api.coord([100, yIdx]);
+              const cap = 6;
+              return {
+                type: 'group',
+                children: [
+                  // Trilha sutil 0..100%
+                  {
+                    type: 'rect',
+                    shape: { x: pZero[0], y: pVal[1] - 4, width: Math.max(0, pMax[0] - pZero[0]), height: 8, r: 4 },
+                    style: { fill: hexToRgba(P.muted, 0.12) },
+                  },
+                  // Faixa destacada do IC 95%
+                  {
+                    type: 'rect',
+                    shape: { x: pLo[0], y: pVal[1] - 4, width: Math.max(2, pHi[0] - pLo[0]), height: 8, r: 4 },
+                    style: { fill: hexToRgba(cor, 0.34) },
+                  },
+                  // Linha central do IC 95%
+                  {
+                    type: 'line',
+                    shape: { x1: pLo[0], y1: pVal[1], x2: pHi[0], y2: pVal[1] },
+                    style: { stroke: cor, lineWidth: 2.2 },
+                  },
+                  // Limite inferior e superior (whisker caps)
+                  {
+                    type: 'line',
+                    shape: { x1: pLo[0], y1: pVal[1] - cap, x2: pLo[0], y2: pVal[1] + cap },
+                    style: { stroke: cor, lineWidth: 2 },
+                  },
+                  {
+                    type: 'line',
+                    shape: { x1: pHi[0], y1: pVal[1] - cap, x2: pHi[0], y2: pVal[1] + cap },
+                    style: { stroke: cor, lineWidth: 2 },
+                  },
+                  // Ponto central (probabilidade estimada)
+                  {
+                    type: 'circle',
+                    shape: { cx: pVal[0], cy: pVal[1], r: 5.5 },
+                    style: { fill: cor, stroke: P.surface, lineWidth: 2 },
+                  },
+                  // Texto à direita: valor + [IC]
+                  {
+                    type: 'text',
+                    style: {
+                      x: pMax[0] + 8,
+                      y: pVal[1],
+                      text: `${fmtNum(val, 1)}%  [${fmtNum(lo, 0)}–${fmtNum(hi, 0)}%]`,
+                      fill: P.text,
+                      fontSize: 10.5,
+                      fontWeight: 700,
+                      textVerticalAlign: 'middle',
+                    },
+                  },
+                ],
+              };
+            },
+            encode: { x: [1, 2, 3], y: 0 },
+            data: customData,
+          },
+        ],
+      });
+    }
+  }
 
   // E. Construção & Passes (Todas as 7 categorias de passes — Certos vs Incompletos + % Acerto)
   const elPasses = root.querySelector('#ch-passes');

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from datetime import date
 from pathlib import Path
@@ -502,6 +503,220 @@ def _obter_linhas_jogador(jid: int) -> dict[str, Any]:
         "fins": lambda: db.query(sql_fin, cache_key=f"jog_raw_fin_v2_{jid}"),
         "meta": lambda: db.query(sql_meta, cache_key=f"jog_raw_meta_v1_{jid}"),
     })
+
+
+def _wilson_ic95(sucessos: int, tentativas: int) -> tuple[float, float, float] | None:
+    """Retorna (prob_pct, ic_inf_pct, ic_sup_pct) pelo intervalo de confiança de Wilson (95%, z=1.96)."""
+    if tentativas <= 0:
+        return None
+    k = max(0, min(int(sucessos), int(tentativas)))
+    n = int(tentativas)
+    z = 1.959963984540054
+    p = k / n
+    z2 = z * z
+    denom = 1.0 + z2 / n
+    center = (p + z2 / (2.0 * n)) / denom
+    margin = (z / denom) * math.sqrt((p * (1.0 - p) / n) + (z2 / (4.0 * n * n)))
+    lo = max(0.0, center - margin)
+    hi = min(1.0, center + margin)
+    return round(p * 100.0, 1), round(lo * 100.0, 1), round(hi * 100.0, 1)
+
+
+def _calcular_probabilidades_jogador(
+    rows_f: list[dict[str, Any]],
+    stats_comp: dict[str, Any],
+    posicao: str | None,
+) -> dict[str, Any]:
+    """Calcula probabilidades por jogo/evento com intervalo de confiança de 95% (Wilson), adaptado à posição."""
+    pos_l = (posicao or "").strip().lower()
+    if pos_l == "goleiro":
+        perfil_tipo = "goleiro"
+        titulo = "Probabilidades de Goleiro (IC 95%)"
+        subtitulo = "Chance estimada por partida ou por evento enfrentado (Intervalo de Confiança Wilson 95%)"
+    elif pos_l == "defensor":
+        perfil_tipo = "defensor"
+        titulo = "Probabilidades Defensivas por Jogo (IC 95%)"
+        subtitulo = "Chance estimada de ações defensivas e duelos por partida ou disputa (IC Wilson 95%)"
+    else:
+        perfil_tipo = "ofensivo"
+        titulo = "Probabilidades Ofensivas por Jogo (IC 95%)"
+        subtitulo = "Chance estimada de participação ofensiva em uma partida (Intervalo de Confiança Wilson 95%)"
+
+    jogos_ativos = [r for r in rows_f if int(r.get("minutos_jogados") or 0) > 0]
+    jogos_45 = [r for r in jogos_ativos if int(r.get("minutos_jogados") or 0) >= 45]
+    n_j = len(jogos_ativos)
+    n_45 = len(jogos_45) if len(jogos_45) >= 3 else n_j
+    base_45 = jogos_45 if len(jogos_45) >= 3 else jogos_ativos
+
+    itens: list[dict[str, Any]] = []
+
+    def _add(chave: str, label: str, k: int, n: int, unidade: str, desc: str, cor: str) -> None:
+        if n <= 0:
+            return
+        res = _wilson_ic95(k, n)
+        if not res:
+            return
+        prob, lo, hi = res
+        itens.append({
+            "chave": chave,
+            "label": label,
+            "prob_pct": prob,
+            "ic_inf_pct": lo,
+            "ic_sup_pct": hi,
+            "sucessos": int(k),
+            "tentativas": int(n),
+            "unidade": unidade,
+            "desc": desc,
+            "cor": cor,
+        })
+
+    def _count_match(rows_src: list[dict[str, Any]], col: str, cond) -> tuple[int, int]:
+        validos = [r for r in rows_src if r.get(col) is not None]
+        if not validos:
+            return 0, 0
+        k = sum(1 for r in validos if cond(r))
+        return k, len(validos)
+
+    if perfil_tipo == "goleiro":
+        # 1. Defender pênalti (por pênalti enfrentado)
+        pen_enf = int(stats_comp.get("penaltis_enfrentados") or 0)
+        pen_def = int(stats_comp.get("penaltis_defendidos") or 0)
+        if pen_enf > 0:
+            _add("penalti_def", "Defender um pênalti", pen_def, pen_enf, "por pênalti", "Probabilidade de defesa em cada cobrança enfrentada", "#4ad7a0")
+
+        # 2. Defesa difícil (dentro da área) no jogo
+        k, n = _count_match(base_45, "defesas_dentro_area", lambda r: int(r.get("defesas_dentro_area") or 0) >= 1)
+        _add("def_area", "Fazer 1+ defesa difícil (área)", k, n, "por jogo", "Pelo menos 1 defesa de chute dentro da área na partida", "#38d9d9")
+
+        # 3. Fazer 3+ defesas no jogo
+        k, n = _count_match(base_45, "defesas_goleiro", lambda r: int(r.get("defesas_goleiro") or 0) >= 3)
+        _add("def_3", "Fazer 3+ defesas no jogo", k, n, "por jogo", "Partida com 3 ou mais defesas realizadas", "#75bef5")
+
+        # 4. Defender um chute no alvo (Save %)
+        defs_tot = int(stats_comp.get("defesas_goleiro") or 0)
+        gs_tot = int(stats_comp.get("gols_sofridos") or 0)
+        if (defs_tot + gs_tot) > 0:
+            _add("save_pct", "Defender chute no alvo", defs_tot, defs_tot + gs_tot, "por chute no gol", "Probabilidade de defender cada finalização que vai no gol", "#4ad7a0")
+
+        # 5. Clean Sheet (não sofrer gol)
+        k, n = _count_match(base_45, "gols_sofridos", lambda r: int(r.get("gols_sofridos") or 0) == 0)
+        _add("clean_sheet", "Sair sem sofrer gol (Clean Sheet)", k, n, "por jogo", "Terminar a partida com 0 gols sofridos", "#f2bf63")
+
+        # 6. Acertar um lançamento (bola longa)
+        bl_tot = int(stats_comp.get("total_bolas_longas") or 0)
+        bl_ok = int(stats_comp.get("bolas_longas_certas") or 0)
+        if bl_tot > 0:
+            _add("lancamento", "Acertar um lançamento", bl_ok, bl_tot, "por bola longa", "Precisão em lançamentos / bolas longas", "#ff762e")
+
+        # 7. Acertar um passe
+        p_tot = int(stats_comp.get("total_passes") or 0)
+        p_ok = int(stats_comp.get("passes_certos") or 0)
+        if p_tot > 0:
+            _add("passe_gk", "Acertar um passe", p_ok, p_tot, "por passe", "Segurança na saída de bola com os pés", "#75bef5")
+
+        # 8. Acertar ação de goleiro líbero
+        lib_tot = int(stats_comp.get("total_acoes_goleiro_libero") or 0)
+        lib_ok = int(stats_comp.get("acoes_goleiro_libero_certas") or 0)
+        if lib_tot > 0:
+            _add("libero", "Acertar saída como líbero", lib_ok, lib_tot, "por saída", "Sucesso em ações de cobertura fora da pequena área", "#bba0ff")
+
+        # 9. Saldo positivo de Gols Evitados no jogo
+        k, n = _count_match(base_45, "gols_evitados", lambda r: float(r.get("gols_evitados") or 0.0) > 0.0)
+        _add("gols_evit_pos", "Evitar gols acima do esperado", k, n, "por jogo", "Partidas com saldo positivo de Gols Evitados (PSxG − GS > 0)", "#4ad7a0")
+
+    elif perfil_tipo == "defensor":
+        # 1. Fazer 2+ desarmes no jogo
+        k, n = _count_match(jogos_ativos, "total_desarmes", lambda r: int(r.get("total_desarmes") or 0) >= 2)
+        _add("desarmes_2", "Fazer 2+ desarmes no jogo", k, n, "por jogo", "Partidas com pelo menos 2 tentativas de desarme", "#ff762e")
+
+        # 2. Vencer um desarme (taxa por desarme)
+        dt = int(stats_comp.get("total_desarmes") or 0)
+        dg = int(stats_comp.get("desarmes_ganhos") or 0)
+        if dt > 0:
+            _add("desarme_ok", "Vencer um desarme", dg, dt, "por desarme", "Eficiência ao tentar o bote defensivo", "#4ad7a0")
+
+        # 3. Fazer 1+ interceptação no jogo
+        k, n = _count_match(jogos_ativos, "interceptacoes", lambda r: int(r.get("interceptacoes") or 0) >= 1)
+        _add("intercep_1", "Fazer 1+ interceptação no jogo", k, n, "por jogo", "Antecipar e cortar pelo menos 1 passe rival na partida", "#75bef5")
+
+        # 4. Fazer 3+ cortes defensivos no jogo
+        k, n = _count_match(jogos_ativos, "cortes", lambda r: int(r.get("cortes") or 0) >= 3)
+        _add("cortes_3", "Fazer 3+ cortes defensivos", k, n, "por jogo", "Aliviar 3 ou mais jogadas perigosas na partida", "#bba0ff")
+
+        # 5. Fazer 1+ bloqueio defensivo
+        k, n = _count_match(jogos_ativos, "bloqueios_defensivos", lambda r: int(r.get("bloqueios_defensivos") or 0) >= 1)
+        _add("bloq_1", "Fazer 1+ bloqueio defensivo", k, n, "por jogo", "Bloquear ao menos 1 chute ou cruzamento adversário", "#f2bf63")
+
+        # 6. Recuperar 4+ bolas no jogo
+        k, n = _count_match(jogos_ativos, "recuperacoes_bola", lambda r: int(r.get("recuperacoes_bola") or 0) >= 4)
+        _add("recup_4", "Recuperar 4+ bolas no jogo", k, n, "por jogo", "Retomar a posse 4 ou mais vezes na partida", "#38d9d9")
+
+        # 7. Vencer duelo aéreo (por duelo)
+        da_g = int(stats_comp.get("duelos_aereos_ganhos") or 0)
+        da_p = int(stats_comp.get("duelos_aereos_perdidos") or 0)
+        if (da_g + da_p) > 0:
+            _add("duelo_aereo", "Vencer um duelo aéreo", da_g, da_g + da_p, "por duelo", "Domínio nas disputas pelo alto", "#4ad7a0")
+
+        # 8. Vencer duelo terrestre (por duelo)
+        dt_g = int(stats_comp.get("duelos_terrestres_ganhos") or 0)
+        dt_p = int(stats_comp.get("duelos_terrestres_perdidos") or 0)
+        if (dt_g + dt_p) > 0:
+            _add("duelo_terr", "Vencer um duelo terrestre", dt_g, dt_g + dt_p, "por duelo", "Aproveitamento em disputas 1×1 no chão", "#75bef5")
+
+        # 9. Passar o jogo sem sofrer drible
+        k, n = _count_match(base_45, "dribles_sofridos", lambda r: int(r.get("dribles_sofridos") or 0) == 0)
+        _add("sem_drible", "Jogo sem sofrer drible", k, n, "por jogo", "Partidas (≥45') sem ser driblado nenhuma vez", "#38d9d9")
+
+        # 10. Acertar bola longa / lançamento
+        bl_tot = int(stats_comp.get("total_bolas_longas") or 0)
+        bl_ok = int(stats_comp.get("bolas_longas_certas") or 0)
+        if bl_tot > 0:
+            _add("bola_longa", "Acertar bola longa / inversão", bl_ok, bl_tot, "por bola longa", "Qualidade na construção longa desde a defesa", "#ff762e")
+
+    else:
+        # Jogadores ofensivos (Atacantes e Meio-campistas)
+        # 1. Marcar 1+ gol no jogo
+        _add("gol_1", "Marcar 1+ gol no jogo", sum(1 for r in jogos_ativos if int(r.get("gols") or 0) >= 1), n_j, "por jogo", "Probabilidade de balançar as redes em uma partida", "#4ad7a0")
+
+        # 2. Dar 1+ assistência no jogo
+        _add("assist_1", "Dar 1+ assistência no jogo", sum(1 for r in jogos_ativos if int(r.get("assistencias") or 0) >= 1), n_j, "por jogo", "Probabilidade de dar passe direto para gol", "#75bef5")
+
+        # 3. Participar de gol (Gol ou Assistência)
+        _add("ga_1", "Participar de gol (G ou A)", sum(1 for r in jogos_ativos if (int(r.get("gols") or 0) + int(r.get("assistencias") or 0)) >= 1), n_j, "por jogo", "Probabilidade de contribuir com gol ou assistência no jogo", "#ff762e")
+
+        # 4. Dar 1+ passe decisivo no jogo
+        k, n = _count_match(jogos_ativos, "passes_decisivos", lambda r: int(r.get("passes_decisivos") or 0) >= 1)
+        _add("passe_dec_1", "Dar 1+ passe decisivo", k, n, "por jogo", "Probabilidade de criar ao menos 1 finalização para companheiro", "#f2bf63")
+
+        # 5. Criar 1+ grande chance no jogo
+        k, n = _count_match(jogos_ativos, "grandes_chances_criadas", lambda r: int(r.get("grandes_chances_criadas") or 0) >= 1)
+        _add("gc_1", "Criar 1+ grande chance", k, n, "por jogo", "Probabilidade de gerar uma oportunidade clara de gol", "#38d9d9")
+
+        # 6. Acertar 1+ chute no gol
+        k, n = _count_match(jogos_ativos, "finalizacoes_no_gol", lambda r: int(r.get("finalizacoes_no_gol") or 0) >= 1)
+        _add("chute_gol_1", "Acertar 1+ chute no gol", k, n, "por jogo", "Probabilidade de exigir defesa ou marcar na partida", "#4ad7a0")
+
+        # 7. Completar 1+ drible certo
+        k, n = _count_match(jogos_ativos, "dribles_certos", lambda r: int(r.get("dribles_certos") or 0) >= 1)
+        _add("drible_1", "Completar 1+ drible certo", k, n, "por jogo", "Probabilidade de vencer ao menos um 1×1 ofensivo", "#bba0ff")
+
+        # 8. Fazer 1+ condução progressiva
+        k, n = _count_match(jogos_ativos, "conducoes_progressivas", lambda r: int(r.get("conducoes_progressivas") or 0) >= 1)
+        _add("cond_prog_1", "Fazer 1+ condução progressiva", k, n, "por jogo", "Probabilidade de avançar com a bola em direção ao gol rival", "#75bef5")
+
+        # 9. Sofrer 1+ falta no jogo
+        k, n = _count_match(jogos_ativos, "faltas_sofridas", lambda r: int(r.get("faltas_sofridas") or 0) >= 1)
+        _add("falta_sof_1", "Sofrer 1+ falta no jogo", k, n, "por jogo", "Probabilidade de atrair marcação e sofrer falta", "#ff762e")
+
+    return {
+        "perfil_tipo": perfil_tipo,
+        "titulo": titulo,
+        "subtitulo": subtitulo,
+        "nivel_confianca": 95,
+        "metodo": "Wilson Score (95%)",
+        "amostra_jogos": n_j,
+        "itens": itens,
+    }
 
 
 def detalhe_jogador(
@@ -1108,6 +1323,7 @@ def detalhe_jogador(
         perfil_out["curva_projecao"] = proj_idade["curva_empirica"]
 
     eh_goleiro = (perfil_out.get("posicao") or "").strip().lower() == "goleiro"
+    probabilidades_jogo = _calcular_probabilidades_jogador(rows_f, stats_comp, perfil_out.get("posicao"))
     resumo_filtrado = {
         "jogos": int(stats_comp.get("jogos") or 0),
         "jogos_titular": int(stats_comp.get("jogos_titular") or 0),
@@ -1134,6 +1350,7 @@ def detalhe_jogador(
         },
         "estatisticas_completas": stats_comp,
         "finalizacoes_resumo": finalizacoes_resumo,
+        "probabilidades_jogo": probabilidades_jogo,
         "por_competicao": por_competicao,
         "por_competicao_total": por_competicao_total,
         "por_temporada": por_temporada,

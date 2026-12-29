@@ -24,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import analytics_contexto
+import analytics_gols
 import analytics_rankings_fisico
 import analytics_talentos
 import analytics_transferencia
@@ -299,6 +300,11 @@ def pagina_rankings():
 @app.get("/fisico")
 def pagina_fisico():
     return FileResponse(TEMPLATES / "fisico.html")
+
+
+@app.get("/gols")
+def pagina_gols():
+    return FileResponse(TEMPLATES / "gols.html")
 
 
 @app.get("/jogadores")
@@ -657,6 +663,29 @@ def api_fisico_individual(
         min_minutos=min_minutos,
         ordenar=ordenar,
         ordem=ordem,
+        pagina=pagina,
+    )
+
+
+@app.get("/api/gols")
+def api_gols(
+    categoria: str = Query("penalti"),
+    modo: str = Query("proporcional"),
+    ordem: str = Query("desc"),
+    temporada: str | None = None,
+    campeonato_id: int | None = None,
+    posicao: str | None = None,
+    busca: str | None = None,
+    pagina: int = Query(1, ge=1, le=2000),
+):
+    return analytics_gols.consultar_gols(
+        categoria=categoria,
+        modo=modo,
+        ordem=ordem,
+        temporada=temporada or None,
+        campeonato_id=campeonato_id,
+        posicao=posicao or None,
+        busca=busca or None,
         pagina=pagina,
     )
 

@@ -284,6 +284,105 @@ export function legendaShotmap() {
   ).join('')}</div>`;
 }
 
+/* ---------- Mapa Frontal do Gol SofaScore (coord_gol_y, coord_gol_z) ---------- */
+export function svgGolMapaChutes(finalizacoes) {
+  const W = 600, H = 310;
+  // Moldura oficial 3:1 (traves x=120..480, altura y=138..258)
+  const gxL = 120, gxR = 480, gw = gxR - gxL; // 360px
+  const gyTop = 138, gyBot = 258, gh = gyBot - gyTop; // 120px
+
+  const mapX = yRaw => {
+    const y = Number(yRaw);
+    if (y >= 45 && y <= 55) return gxL + ((55 - y) / 10) * gw;
+    if (y > 55) return gxL - Math.min(104, (y - 55) * 6.5);
+    return gxR + Math.min(104, (45 - y) * 6.5);
+  };
+  const mapY = zRaw => {
+    const z = Math.max(0, Number(zRaw));
+    if (z <= 38.5) return gyBot - (z / 38.5) * gh;
+    return gyTop - Math.min(120, (z - 38.5) * 2.1);
+  };
+
+  // Rede do gol (linhas sutis verticais e horizontais)
+  const netV = Array.from({ length: 13 }, (_, i) => {
+    const x = gxL + (i + 1) * (gw / 14);
+    return `<line x1="${x.toFixed(1)}" y1="${gyTop}" x2="${x.toFixed(1)}" y2="${gyBot}"/>`;
+  }).join('');
+  const netH = Array.from({ length: 5 }, (_, i) => {
+    const y = gyTop + (i + 1) * (gh / 6);
+    return `<line x1="${gxL}" y1="${y.toFixed(1)}" x2="${gxR}" y2="${y.toFixed(1)}"/>`;
+  }).join('');
+
+  // Guias sutis das 9 zonas do gol (terços verticais e horizontais)
+  const zones = `
+    <line x1="${gxL + gw / 3}" y1="${gyTop}" x2="${gxL + gw / 3}" y2="${gyBot}" stroke="rgba(255,255,255,0.16)" stroke-dasharray="4 4" stroke-width="1"/>
+    <line x1="${gxL + (2 * gw) / 3}" y1="${gyTop}" x2="${gxL + (2 * gw) / 3}" y2="${gyBot}" stroke="rgba(255,255,255,0.16)" stroke-dasharray="4 4" stroke-width="1"/>
+    <line x1="${gxL}" y1="${gyTop + gh / 2}" x2="${gxR}" y2="${gyTop + gh / 2}" stroke="rgba(255,255,255,0.16)" stroke-dasharray="4 4" stroke-width="1"/>
+  `;
+
+  const valid = (finalizacoes || []).filter(f => {
+    const y = Number(f.coord_gol_y), z = Number(f.coord_gol_z);
+    return f.coord_gol_y != null && f.coord_gol_z != null && Number.isFinite(y) && Number.isFinite(z) && y >= 0 && y <= 100 && z >= 0 && z <= 100;
+  });
+
+  // Desenha gols por cima dos demais chutes para nunca ficarem escondidos
+  const ordered = [...valid].sort((a, b) => (a.desfecho === 'Gol' ? 1 : 0) - (b.desfecho === 'Gol' ? 1 : 0));
+
+  const dots = ordered.map(f => {
+    const px = mapX(f.coord_gol_y);
+    const py = mapY(f.coord_gol_z);
+    const xg = Number(f.xg || 0.05);
+    const isGoal = f.desfecho === 'Gol';
+    const r = Math.min(10.5, Math.max(4.5, 4.2 + Math.sqrt(xg) * 8.2));
+    const cor = COR_DESFECHO[f.desfecho] || '#c6ceda';
+    const tip = [
+      f.data_partida ? fmtDate(f.data_partida) : '',
+      f.minuto != null ? `${f.minuto}'` : '',
+      f.desfecho || '',
+      f.parte_do_corpo || '',
+      f.situacao || '',
+      f.regiao_no_gol || '',
+      `xG ${fmtNum(xg, 2)}${f.xgot ? ` · xGOT ${fmtNum(f.xgot, 2)}` : ''}`,
+    ].filter(Boolean).join(' · ');
+    return `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${r.toFixed(1)}" fill="${cor}" fill-opacity="${isGoal ? 0.94 : 0.76}" stroke="${isGoal ? '#ffffff' : '#0b0e14'}" stroke-width="${isGoal ? 2 : 1.1}" style="cursor:pointer;">
+      <title>${esc(tip)}</title>
+    </circle>`;
+  }).join('');
+
+  return `<svg class="sm-goal-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Mapa frontal do gol com destino das finalizações">
+    <defs>
+      <linearGradient id="smGoalSky" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#0d1524"/>
+        <stop offset="100%" stop-color="#132236"/>
+      </linearGradient>
+      <linearGradient id="smGoalGrass" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#165a34"/>
+        <stop offset="100%" stop-color="#0e3b22"/>
+      </linearGradient>
+    </defs>
+    <rect width="${W}" height="${H}" rx="12" fill="url(#smGoalSky)"/>
+    <rect x="0" y="${gyBot}" width="${W}" height="${H - gyBot}" fill="url(#smGoalGrass)"/>
+    <line x1="0" y1="${gyBot}" x2="${W}" y2="${gyBot}" stroke="rgba(255,255,255,0.42)" stroke-width="1.8"/>
+
+    <!-- Fundo da rede com profundidade sutil -->
+    <polygon points="${gxL},${gyTop} ${gxL + 16},${gyTop + 14} ${gxR - 16},${gyTop + 14} ${gxR},${gyTop}" fill="rgba(255,255,255,0.06)"/>
+    <rect x="${gxL}" y="${gyTop}" width="${gw}" height="${gh}" fill="rgba(7,16,28,0.45)"/>
+    <g stroke="rgba(255,255,255,0.13)" stroke-width="0.9">${netV}${netH}</g>
+    ${zones}
+
+    <!-- Rótulos discretos de referência espacial -->
+    <text x="58" y="198" text-anchor="middle" fill="rgba(255,255,255,0.28)" font-size="10" font-weight="700">FORA ESQ.</text>
+    <text x="542" y="198" text-anchor="middle" fill="rgba(255,255,255,0.28)" font-size="10" font-weight="700">FORA DIR.</text>
+    <text x="300" y="24" text-anchor="middle" fill="rgba(255,255,255,0.28)" font-size="10" font-weight="700">POR CIMA DO TRAVESSÃO</text>
+
+    <!-- Traves e Travessão -->
+    <path d="M ${gxL} ${gyBot} L ${gxL} ${gyTop} L ${gxR} ${gyTop} L ${gxR} ${gyBot}" fill="none" stroke="#f4f7fb" stroke-width="6.5" stroke-linecap="square" stroke-linejoin="miter"/>
+
+    <!-- Finalizações plotadas -->
+    ${dots}
+  </svg>`;
+}
+
 /* ---------- Bandeiras de Países (PT-BR / EN -> ISO FlagCDN) ---------- */
 const PAIS_ISO = {
   'afeganistao': 'af', 'africa do sul': 'za', 'albania': 'al', 'alemanha': 'de',

@@ -7,6 +7,7 @@
   const links = [
     ['Talentos', '/', 'spark'],
     ['Rankings', '/rankings', 'list'],
+    ['Gols', '/gols', 'target'],
     ['Dados Físicos', '/fisico', 'pulse'],
     ['Comparar', '/comparar', 'compare'],
     ['Jogos', '/jogos', 'calendar'],
@@ -20,6 +21,7 @@
   const strokes = {
     spark: '<path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4L12 2z"/>',
     list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+    target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
     pulse: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
     compare: '<path d="M16 3h5v5M8 21H3v-5M21 3l-7 7M3 21l7-7"/>',
     trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4ZM7 6H4v2a4 4 0 0 0 4 4M17 6h3v2a4 4 0 0 1-4 4"/>',
@@ -65,6 +67,7 @@
     path.startsWith('/jogadores') || path.startsWith('/jogador/') ? '/jogadores' :
     path.startsWith('/tecnico') ? '/tecnicos' :
     path.startsWith('/rankings') ? '/rankings' :
+    path.startsWith('/gols') ? '/gols' :
     path.startsWith('/fisico') ? '/fisico' :
     path.startsWith('/comparar') ? '/comparar' :
     path.startsWith('/jogos') || path.startsWith('/jogo/') ? '/jogos' :
@@ -75,6 +78,7 @@
   const subtitles = {
     '/': 'Scouting, desempenho e projeção de carreira por pares na mesma idade (±1 ano)',
     '/rankings': 'Todas as métricas coletivas e individuais em formato de ranking (20 linhas/página)',
+    '/gols': 'Análise minuciosa de todos os gols (pênaltis, assistência, cabeça, bola parada · mín. 5 gols)',
     '/fisico': 'Correlação corrida × vitória, sprints coletivos e zonas de velocidade individual',
     '/comparar': 'Comparação lado a lado de percentis e projeção',
     '/jogos': 'Central de partidas e raio-X por jogo',
