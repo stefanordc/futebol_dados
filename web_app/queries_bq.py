@@ -9,6 +9,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
+import analytics_clube
 import analytics_talentos
 import db
 
@@ -1813,24 +1814,6 @@ def detalhe_clube(
 
     mapas = _mapas_nomes()
     resumo = dict(par_dados["resumo"][0]) if par_dados["resumo"] else {}
-    if lim_n is None:
-        try:
-            import analytics_rankings_fisico
-            av_list = analytics_rankings_fisico.obter_metricas_coletivas_avancadas(
-                temporada=(None if todas_temps else temp_ativa),
-                clube_id=id_clube,
-            )
-            if av_list:
-                av = av_list[0]
-                for k in (
-                    "xg_pro", "xg_contra", "xg_pro_jogo", "xg_contra_jogo", "xg_saldo_jogo",
-                    "xg_diff", "xg_eficiencia", "xg_def_diff", "xgot_diff", "xpts_jogo",
-                    "xpts_diff", "ppda", "field_tilt_pct", "pct_vit_correu_mais",
-                    "jogos_correu_mais", "pct_min_sub21", "pct_min_sub25",
-                ):
-                    resumo[k] = av.get(k)
-        except Exception:
-            pass
     elenco_rows = par_dados["elenco"]
     pkl_idx, _ = db._disk_paths("indice_talentos_v3")
     if db.is_cached_in_memory("indice_talentos_v3") or pkl_idx.is_file():
@@ -1869,6 +1852,32 @@ def detalhe_clube(
         resumo["pct_min_sub25"] = round((min_sub25 / total_min_clube) * 100.0, 1)
     idades_validas = [e["idade"] for e in elenco_rows if e.get("idade") is not None]
     resumo["idade_media_elenco"] = round(sum(idades_validas) / len(idades_validas), 1) if idades_validas else None
+
+    # Análise completa de desempenho do clube (xG conversão, xPTS, PPDA, Field Tilt, 1T/2T, 15min, shotmap, físico)
+    analise = analytics_clube.construir_analise_clube(
+        id_clube=id_clube,
+        temp_ativa=temp_ativa,
+        todas_temps=todas_temps,
+        filtro_temp=filtro_temp,
+        limite_jogos=lim_n,
+        lim_sql=lim_sql,
+        lim_tag=lim_tag,
+        mapas=mapas,
+        elenco_rows=elenco_rows,
+    )
+    ra = analise.get("resumo_analitico") or {}
+    fis_a = analise.get("fisico_analise") or {}
+    for k in (
+        "xg_pro", "xg_contra", "xg_pro_jogo", "xg_contra_jogo", "xg_saldo_jogo",
+        "xg_diff", "xg_eficiencia", "xg_aproveitamento_pct", "xg_def_diff",
+        "xgot_diff", "xpts_jogo", "xpts_diff", "ppda", "field_tilt_pct",
+    ):
+        if ra.get(k) is not None:
+            resumo[k] = ra.get(k)
+    cm_fis = fis_a.get("correu_mais") or {}
+    if cm_fis.get("jogos"):
+        resumo["jogos_correu_mais"] = cm_fis.get("jogos")
+        resumo["pct_vit_correu_mais"] = cm_fis.get("pct_vitoria")
 
     # Score do clube: mediana (robusta contra outliers de reservas/promessas com poucos minutos) + média para referência
     scores_validos = [
@@ -1928,6 +1937,7 @@ def detalhe_clube(
         "limite_jogos": lim_n,
         "resumo": resumo,
         "elenco": elenco_rows,
+        "analise": analise,
         "jogos": jogos_clube,
     }
 
