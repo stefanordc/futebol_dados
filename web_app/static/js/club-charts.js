@@ -635,8 +635,6 @@ export function renderClubCharts(root, data) {
       emptyBox(elFinBreak, 'Sem registros de finalizações nessa dimensão para este recorte.');
       return;
     }
-    elFinBreak.innerHTML = '';
-    elFinBreak.style.height = '310px';
     const opt = {
       color: finPalette,
       tooltip: {
@@ -656,8 +654,13 @@ export function renderClubCharts(root, data) {
         data: items,
       }],
     };
-    if (finBreakChart) finBreakChart.setOption(opt, true);
-    else finBreakChart = createChart(elFinBreak, opt);
+    if (finBreakChart && !finBreakChart.isDisposed()) {
+      finBreakChart.setOption(opt, true);
+    } else {
+      elFinBreak.innerHTML = '';
+      elFinBreak.style.height = '310px';
+      finBreakChart = createChart(elFinBreak, opt);
+    }
   }
   drawFinBreak('desfecho');
   root.querySelectorAll('[data-fin-tab]').forEach(btn => {

@@ -5,7 +5,7 @@ import {
   svgShotmapSofascore, legendaShotmap
 } from './ui.js';
 import { abrirGeradorPublicacao } from './publicacao.js?v=fd-v5';
-import { disposeClubCharts, renderClubCharts } from './club-charts.js?v=fd-v6';
+import { disposeClubCharts, renderClubCharts } from './club-charts.js?v=fd-v7';
 
 const root = document.getElementById('conteudo');
 const idClube = Number(location.pathname.split('/').filter(Boolean).pop());

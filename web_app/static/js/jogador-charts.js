@@ -587,8 +587,6 @@ export function renderFullAnalyticsCharts(root, data) {
       emptyBox(elFinBreak, 'Sem registros de finalizações nessa categoria para o filtro atual.');
       return;
     }
-    elFinBreak.innerHTML = '';
-    elFinBreak.style.height = '310px';
     const opt = {
       color: finPalette,
       tooltip: {
@@ -610,9 +608,11 @@ export function renderFullAnalyticsCharts(root, data) {
         data: items,
       }],
     };
-    if (finChart) {
+    if (finChart && !finChart.isDisposed()) {
       finChart.setOption(opt, true);
     } else {
+      elFinBreak.innerHTML = '';
+      elFinBreak.style.height = '310px';
       finChart = createChart(elFinBreak, opt);
     }
   }

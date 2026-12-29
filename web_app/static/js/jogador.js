@@ -5,7 +5,7 @@ import {
   bandeiraPais, fmtAltura,
   svgRadar, svgCurvaProjecao, svgShotmapSofascore, legendaShotmap, montarEditorNome
 } from './ui.js';
-import { disposeAllCharts, renderCoreLineCharts, renderFullAnalyticsCharts } from './jogador-charts.js';
+import { disposeAllCharts, renderCoreLineCharts, renderFullAnalyticsCharts } from './jogador-charts.js?v=fd-v6';
 import { abrirGeradorPublicacao } from './publicacao.js?v=fd-v5';
 
 const root = document.getElementById('conteudo');
