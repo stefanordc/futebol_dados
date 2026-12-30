@@ -16,6 +16,7 @@
     ['Jogadores', '/jogadores', 'users'],
     ['Técnicos', '/tecnicos', 'coach'],
     ['Estatísticas', '/estatisticas', 'chart'],
+    ['Rankings', '/ranking', 'podium'],
   ];
 
   const strokes = {
@@ -30,6 +31,7 @@
     users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
     coach: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6M9 16h4"/>',
     chart: '<path d="M3 3v18h18M7 16l4-4 3 2 6-7"/>',
+    podium: '<path d="M8 21V11H3v10h5ZM15 21V5H9v16h6ZM21 21v-7h-5v7h5Z"/>',
     refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     moon: '<path d="M20.9 13a9 9 0 0 1-9.9-9.9A9 9 0 1 0 20.9 13Z"/>',
@@ -66,6 +68,7 @@
     path === '/' ? '/' :
     path.startsWith('/jogadores') || path.startsWith('/jogador/') ? '/jogadores' :
     path.startsWith('/tecnico') ? '/tecnicos' :
+    path === '/ranking' || path.startsWith('/ranking/') ? '/ranking' :
     path.startsWith('/rankings') ? '/rankings' :
     path.startsWith('/gols') ? '/gols' :
     path.startsWith('/fisico') ? '/fisico' :
@@ -87,6 +90,7 @@
     '/jogadores': 'Catálogo completo de atletas por nome, nacionalidade, posição, clube atual ou passagem',
     '/tecnicos': 'Catálogo completo de treinadores, aproveitamento e histórico de clubes',
     '/estatisticas': 'Laboratório de estatísticas de atletas, clubes e técnicos',
+    '/ranking': 'Rankings completos de Clubes, Jogadores e Técnicos por temporada ou ano (50 linhas/página)',
   };
   const activeTitle = path.startsWith('/jogador/') ? 'Perfil & Dossiê do Jogador' :
     path.startsWith('/tecnico/') ? 'Perfil & Carreira do Técnico' :

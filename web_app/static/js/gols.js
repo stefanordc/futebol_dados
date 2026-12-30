@@ -133,8 +133,8 @@ function createSearchCombo(slotEl, { id, label, placeholder, initialValue = '', 
     hiIdx = -1;
   };
 
-  const renderMenu = () => {
-    const q = normTxt(input.value);
+  const renderMenu = (showAll = false) => {
+    const q = showAll ? '' : normTxt(input.value);
     filtered = q
       ? options
           .filter(o => normTxt(o.label).includes(q) || (o.sub && normTxt(o.sub).includes(q)))
@@ -177,7 +177,7 @@ function createSearchCombo(slotEl, { id, label, placeholder, initialValue = '', 
 
   input.addEventListener('focus', () => {
     hiIdx = -1;
-    renderMenu();
+    renderMenu(true);
   });
 
   input.addEventListener('input', () => {

@@ -25,6 +25,7 @@ from pydantic import BaseModel
 
 import analytics_contexto
 import analytics_gols
+import analytics_ranking_geral
 import analytics_rankings_fisico
 import analytics_talentos
 import analytics_transferencia
@@ -305,6 +306,11 @@ def pagina_fisico():
 @app.get("/gols")
 def pagina_gols():
     return FileResponse(TEMPLATES / "gols.html")
+
+
+@app.get("/ranking")
+def pagina_ranking_geral():
+    return FileResponse(TEMPLATES / "ranking.html")
 
 
 @app.get("/jogadores")
@@ -694,6 +700,39 @@ def api_gols(
         posicao=posicao or None,
         jogador=jogador or None,
         busca=busca or None,
+        pagina=pagina,
+    )
+
+
+@app.get("/api/ranking")
+def api_ranking_geral(
+    aba: str = Query("clubes"),
+    subaba: str | None = None,
+    modo_tempo: str = Query("temporada"),
+    periodo: str | None = None,
+    pais: str | None = None,
+    campeonato_id: int | None = None,
+    clube: str | None = None,
+    posicao: str | None = None,
+    busca: str | None = None,
+    min_jogos: int = Query(1, ge=0, le=5000),
+    ordenar: str | None = None,
+    ordem: str = Query("desc"),
+    pagina: int = Query(1, ge=1, le=5000),
+):
+    return analytics_ranking_geral.consultar_ranking_geral(
+        aba=aba,
+        subaba=subaba or None,
+        modo_tempo=modo_tempo,
+        periodo=periodo or None,
+        pais=pais or None,
+        campeonato_id=campeonato_id,
+        clube=clube or None,
+        posicao=posicao or None,
+        busca=busca or None,
+        min_jogos=min_jogos,
+        ordenar=ordenar or None,
+        ordem=ordem,
         pagina=pagina,
     )
 
