@@ -671,20 +671,28 @@ def api_fisico_individual(
 def api_gols(
     categoria: str = Query("penalti"),
     modo: str = Query("proporcional"),
+    ordenar: str | None = None,
     ordem: str = Query("desc"),
     temporada: str | None = None,
     campeonato_id: int | None = None,
+    pais: str | None = None,
+    clube: str | None = None,
     posicao: str | None = None,
+    jogador: str | None = None,
     busca: str | None = None,
     pagina: int = Query(1, ge=1, le=2000),
 ):
     return analytics_gols.consultar_gols(
         categoria=categoria,
         modo=modo,
+        ordenar=ordenar or None,
         ordem=ordem,
         temporada=temporada or None,
         campeonato_id=campeonato_id,
+        pais=pais or None,
+        clube=clube or None,
         posicao=posicao or None,
+        jogador=jogador or None,
         busca=busca or None,
         pagina=pagina,
     )

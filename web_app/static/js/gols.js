@@ -1,4 +1,7 @@
-/* Futebol em Dados — Página "Gols": Análise Minuciosa (Nominal & Proporcional · Mín. 5 Gols) */
+/* Futebol em Dados — Página "Gols": Análise Minuciosa (Nominal & Proporcional · Mín. 5 Gols)
+ * Filtros pesquisáveis com autocompletar em tempo real (Temporada, País, Clube, Posição, Jogador e Campeonato)
+ * e ordenação clicável em todos os cabeçalhos da tabela (maior→menor e menor→maior).
+ */
 import { esc, fmtNum, fmtInt, avatarJogador, escudoClube } from './ui.js?v=fd-v7';
 
 const root = document.getElementById('conteudo');
@@ -7,18 +10,34 @@ const qsInit = new URLSearchParams(location.search);
 const state = {
   categoria: qsInit.get('categoria') || 'penalti',
   modo: qsInit.get('modo') || 'proporcional',
+  ordenar: qsInit.get('ordenar') || '',
   ordem: qsInit.get('ordem') || 'desc',
   temporada: qsInit.get('temporada') || '',
   campeonato_id: qsInit.get('campeonato_id') || '',
+  campeonato_label: '',
+  pais: qsInit.get('pais') || '',
+  clube: qsInit.get('clube') || '',
   posicao: qsInit.get('posicao') || '',
-  busca: qsInit.get('busca') || '',
+  jogador: qsInit.get('jogador') || '',
   pagina: Number(qsInit.get('pagina') || 1) || 1,
 };
 
+let shellMontado = false;
 let ultimoPayload = null;
 let charts = [];
 let resizeBound = false;
-let buscaTimer = null;
+let reqSeq = 0;
+
+// Instâncias dos comboboxes pesquisáveis (mantidas entre re-renders para nunca perder foco ao digitar)
+const combos = {};
+
+function normTxt(s) {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
 
 function disposeCharts() {
   for (const ch of charts) {
@@ -52,7 +71,7 @@ function createChart(el, option) {
   const inst = window.echarts.init(el, null, { renderer: 'canvas' });
   inst.setOption({
     animation: true,
-    animationDuration: 750,
+    animationDuration: 700,
     animationEasing: 'cubicOut',
     textStyle: { fontFamily: 'inherit' },
     ...option,
@@ -81,7 +100,159 @@ function baseTooltip(P, trigger = 'axis') {
   };
 }
 
-function renderCharts(data) {
+/* ============================================================================
+ * COMBOBOX PESQUISÁVEL (filtra opções em tempo real conforme o usuário digita)
+ * ============================================================================ */
+function createSearchCombo(slotEl, { id, label, placeholder, initialValue = '', onApply }) {
+  slotEl.innerHTML = `
+    <label for="${esc(id)}">${esc(label)}</label>
+    <div class="sm-combo" data-combo-id="${esc(id)}">
+      <input id="${esc(id)}" type="text" autocomplete="off" spellcheck="false"
+        placeholder="${esc(placeholder)}" value="${esc(initialValue)}">
+      <button type="button" class="sm-combo-clear" aria-label="Limpar ${esc(label)}" title="Limpar" ${initialValue ? '' : 'hidden'}>×</button>
+      <div class="sm-combo-menu" hidden></div>
+    </div>
+  `;
+
+  const wrap = slotEl.querySelector('.sm-combo');
+  const input = wrap.querySelector('input');
+  const clearBtn = wrap.querySelector('.sm-combo-clear');
+  const menu = wrap.querySelector('.sm-combo-menu');
+
+  let options = []; // [{ value, label, sub? }]
+  let filtered = [];
+  let hiIdx = -1;
+  let debounceTimer = null;
+
+  const syncClear = () => {
+    clearBtn.hidden = !input.value.trim();
+  };
+
+  const closeMenu = () => {
+    menu.hidden = true;
+    hiIdx = -1;
+  };
+
+  const renderMenu = () => {
+    const q = normTxt(input.value);
+    filtered = q
+      ? options
+          .filter(o => normTxt(o.label).includes(q) || (o.sub && normTxt(o.sub).includes(q)))
+          .sort((a, b) => {
+            const la = normTxt(a.label), lb = normTxt(b.label);
+            const sa = la === q ? 0 : la.startsWith(q) ? 1 : 2;
+            const sb = lb === q ? 0 : lb.startsWith(q) ? 1 : 2;
+            return sa - sb;
+          })
+      : options;
+    const shown = filtered.slice(0, 60);
+    if (!shown.length) {
+      menu.innerHTML = `<div class="sm-combo-empty">Nenhuma opção encontrada</div>`;
+    } else {
+      menu.innerHTML = shown.map((o, idx) => `
+        <button type="button" class="sm-combo-opt ${idx === hiIdx ? 'is-hi' : ''}" data-idx="${idx}">
+          <span>${esc(o.label)}</span>
+          ${o.sub ? `<small>${esc(o.sub)}</small>` : ''}
+        </button>`).join('') +
+        (filtered.length > 60 ? `<div class="sm-combo-more">+${fmtInt(filtered.length - 60)} opções — continue digitando para refinar</div>` : '');
+    }
+    menu.hidden = false;
+  };
+
+  const pickOption = opt => {
+    clearTimeout(debounceTimer);
+    input.value = opt.label;
+    syncClear();
+    closeMenu();
+    onApply(opt.value, opt.label, true);
+  };
+
+  menu.addEventListener('mousedown', ev => {
+    const btn = ev.target.closest('.sm-combo-opt');
+    if (!btn) return;
+    ev.preventDefault(); // evita blur antes do clique
+    const idx = Number(btn.dataset.idx);
+    if (filtered[idx]) pickOption(filtered[idx]);
+  });
+
+  input.addEventListener('focus', () => {
+    hiIdx = -1;
+    renderMenu();
+  });
+
+  input.addEventListener('input', () => {
+    syncClear();
+    hiIdx = -1;
+    renderMenu();
+    clearTimeout(debounceTimer);
+    const typed = input.value.trim();
+    debounceTimer = setTimeout(() => {
+      const exact = options.find(o => normTxt(o.label) === normTxt(typed));
+      if (exact) onApply(exact.value, exact.label, false);
+      else onApply(typed, typed, false);
+    }, 260);
+  });
+
+  input.addEventListener('keydown', ev => {
+    const maxIdx = Math.min(filtered.length, 60) - 1;
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault();
+      if (menu.hidden) renderMenu();
+      hiIdx = Math.min(maxIdx, hiIdx + 1);
+      renderMenu();
+      menu.querySelector('.sm-combo-opt.is-hi')?.scrollIntoView({ block: 'nearest' });
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      hiIdx = Math.max(0, hiIdx - 1);
+      renderMenu();
+      menu.querySelector('.sm-combo-opt.is-hi')?.scrollIntoView({ block: 'nearest' });
+    } else if (ev.key === 'Enter') {
+      ev.preventDefault();
+      if (!menu.hidden && hiIdx >= 0 && filtered[hiIdx]) {
+        pickOption(filtered[hiIdx]);
+      } else {
+        clearTimeout(debounceTimer);
+        const typed = input.value.trim();
+        const exact = options.find(o => normTxt(o.label) === normTxt(typed));
+        closeMenu();
+        if (exact) onApply(exact.value, exact.label, true);
+        else onApply(typed, typed, true);
+      }
+    } else if (ev.key === 'Escape') {
+      closeMenu();
+    }
+  });
+
+  input.addEventListener('blur', () => {
+    setTimeout(closeMenu, 140);
+  });
+
+  clearBtn.addEventListener('click', () => {
+    clearTimeout(debounceTimer);
+    input.value = '';
+    syncClear();
+    closeMenu();
+    onApply('', '', true);
+    input.focus();
+  });
+
+  return {
+    setOptions(list) {
+      options = (list || []).map(x =>
+        typeof x === 'string' ? { value: x, label: x } : x
+      );
+      if (document.activeElement === input && !menu.hidden) {
+        renderMenu();
+      }
+    },
+    setValue(text) {
+      input.value = text || '';
+      syncClear();
+    },
+  };
+}
+
+function renderCharts(bodyEl, data) {
   disposeCharts();
   if (typeof window.echarts === 'undefined') return;
   const P = getPalette();
@@ -91,7 +262,7 @@ function renderCharts(data) {
   const corCat = cat.cor || P.orange;
 
   // 1. Top 12 da Categoria (Nominal × Proporcional %)
-  const elTop = root.querySelector('#ch-gols-top');
+  const elTop = bodyEl.querySelector('#ch-gols-top');
   if (elTop && top.length) {
     const ehProp = data.modo === 'proporcional';
     createChart(elTop, {
@@ -144,8 +315,8 @@ function renderCharts(data) {
     elTop.innerHTML = `<div class="df-muted" style="padding:36px;text-align:center;">Sem atletas com ≥ ${data.min_gols || 5} gols para o filtro aplicado.</div>`;
   }
 
-  // 2. Anatomia Global por Origem / Situação
-  const elSit = root.querySelector('#ch-gols-situacao');
+  // 2. Origem Global
+  const elSit = bodyEl.querySelector('#ch-gols-situacao');
   const sits = (rg.por_situacao || []).filter(x => x.total > 0).sort((a, b) => b.total - a.total);
   if (elSit && sits.length) {
     const tot = rg.total_gols || 1;
@@ -171,8 +342,8 @@ function renderCharts(data) {
     });
   }
 
-  // 3. Timing de 15 em 15 minutos
-  const elMin = root.querySelector('#ch-gols-minutos');
+  // 3. Timing 15 em 15 min
+  const elMin = bodyEl.querySelector('#ch-gols-minutos');
   const mins = rg.por_faixa_minuto || [];
   if (elMin && mins.length) {
     const tot = mins.reduce((a, b) => a + b.total, 0) || 1;
@@ -200,8 +371,8 @@ function renderCharts(data) {
     });
   }
 
-  // 4. Parte do Corpo & Região no Gol (com abas)
-  const elCorpo = root.querySelector('#ch-gols-corpo-regiao');
+  // 4. Parte do Corpo & Região no Gol
+  const elCorpo = bodyEl.querySelector('#ch-gols-corpo-regiao');
   let corpoChart = null;
   const drawCorpoRegiao = modo => {
     const items = modo === 'regiao'
@@ -229,9 +400,9 @@ function renderCharts(data) {
     else corpoChart = createChart(elCorpo, opt);
   };
   drawCorpoRegiao('corpo');
-  root.querySelectorAll('[data-cr-tab]').forEach(btn => {
+  bodyEl.querySelectorAll('[data-cr-tab]').forEach(btn => {
     btn.addEventListener('click', () => {
-      root.querySelectorAll('[data-cr-tab]').forEach(b => b.classList.remove('active'));
+      bodyEl.querySelectorAll('[data-cr-tab]').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       drawCorpoRegiao(btn.dataset.crTab);
     });
@@ -289,15 +460,15 @@ function renderDestaques(destaques) {
     </section>`;
 }
 
-function render(data) {
-  ultimoPayload = data;
-  const rg = data.resumo_global || {};
-  const cat = data.categoria || {};
+function thSort(colKey, label, ativoKey, ordemAtiva, extraStyle = '') {
+  const isS = ativoKey === colKey;
+  const arrow = !isS ? '⇅' : (ordemAtiva === 'desc' ? '▼' : '▲');
+  return `<th class="sm-th-sort ${isS ? 'is-sorted' : ''}" data-gsort="${esc(colKey)}" ${extraStyle ? `style="${extraStyle}"` : ''} title="Clique para ordenar por ${esc(label)} (maior ↔ menor)">${esc(label)}<span class="sm-sort-arrow">${arrow}</span></th>`;
+}
+
+function montarShell(data) {
+  shellMontado = true;
   const cats = data.catalogo_categorias || [];
-  const filtros = data.filtros || {};
-  const itens = data.itens || [];
-  const corCat = cat.cor || '#ff762e';
-  const ehProp = data.modo === 'proporcional';
   const minG = data.min_gols || 5;
 
   root.innerHTML = `
@@ -313,12 +484,218 @@ function render(data) {
       </div>
     </div>
 
+    <!-- BARRA PERSISTENTE DE CATEGORIAS, MODO E FILTROS PESQUISÁVEIS -->
+    <section class="sm-card" style="margin-bottom:16px;" id="gols-controls-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+        <div>
+          <strong style="font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--df-muted);">Escolha a Dimensão da Análise</strong>
+          <div id="g-cat-desc" style="font-size:12px;color:var(--df-secondary);margin-top:2px;"></div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <span class="df-muted" style="font-size:11.5px;font-weight:750;">Ranquear por:</span>
+          <button type="button" class="df-pill" data-modo="proporcional">Proporcional (% dos gols)</button>
+          <button type="button" class="df-pill" data-modo="nominal">Nominal (Total de gols)</button>
+        </div>
+      </div>
+
+      <div class="sm-chart-tabs" style="margin-bottom:14px;" id="g-cat-tabs">
+        ${cats.map(c => `<button type="button" class="df-pill" data-cat="${esc(c.chave)}">${esc(c.label)}</button>`).join('')}
+      </div>
+
+      <div class="sm-gols-filters-grid">
+        <div class="sm-field" id="cf-temporada"></div>
+        <div class="sm-field" id="cf-pais"></div>
+        <div class="sm-field" id="cf-campeonato"></div>
+        <div class="sm-field" id="cf-clube"></div>
+        <div class="sm-field" id="cf-posicao"></div>
+        <div class="sm-field" id="cf-jogador"></div>
+      </div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;">
+        <span class="df-muted" style="font-size:11.5px;">Dica: digite em qualquer filtro acima para buscar opções em tempo real, ou clique em qualquer cabeçalho da tabela para ordenar.</span>
+        <button type="button" class="df-secondary-btn" id="g-limpar" style="min-height:32px;padding:0 12px;font-size:11.5px;display:none;">Limpar todos os filtros</button>
+      </div>
+    </section>
+
+    <!-- ÁREA DINÂMICA DE KPIs, DESTAQUES, GRÁFICOS E TABELA -->
+    <div id="gols-body-slot"></div>
+  `;
+
+  // Monta os 6 comboboxes pesquisáveis
+  combos.temporada = createSearchCombo(root.querySelector('#cf-temporada'), {
+    id: 'g-f-temp',
+    label: 'Temporada',
+    placeholder: 'Digite a temporada (ex: 2026)…',
+    initialValue: state.temporada,
+    onApply: val => {
+      if (state.temporada === val) return;
+      state.temporada = val;
+      state.pagina = 1;
+      carregar();
+    },
+  });
+
+  combos.pais = createSearchCombo(root.querySelector('#cf-pais'), {
+    id: 'g-f-pais',
+    label: 'País',
+    placeholder: 'Digite o país (ex: Brasil, Espanha)…',
+    initialValue: state.pais,
+    onApply: val => {
+      if (state.pais === val) return;
+      state.pais = val;
+      state.pagina = 1;
+      carregar();
+    },
+  });
+
+  combos.campeonato = createSearchCombo(root.querySelector('#cf-campeonato'), {
+    id: 'g-f-liga',
+    label: 'Campeonato',
+    placeholder: 'Digite a liga (ex: Brasileiro, Premier)…',
+    initialValue: state.campeonato_label,
+    onApply: (val, lbl) => {
+      const novoId = /^\d+$/.test(String(val)) ? String(val) : '';
+      if (state.campeonato_id === novoId && (!val || novoId)) return;
+      state.campeonato_id = novoId;
+      state.campeonato_label = novoId ? lbl : '';
+      state.pagina = 1;
+      carregar();
+    },
+  });
+
+  combos.clube = createSearchCombo(root.querySelector('#cf-clube'), {
+    id: 'g-f-clube',
+    label: 'Clube',
+    placeholder: 'Digite o clube (ex: Flamengo, Atlético)…',
+    initialValue: state.clube,
+    onApply: val => {
+      if (state.clube === val) return;
+      state.clube = val;
+      state.pagina = 1;
+      carregar();
+    },
+  });
+
+  combos.posicao = createSearchCombo(root.querySelector('#cf-posicao'), {
+    id: 'g-f-pos',
+    label: 'Posição',
+    placeholder: 'Digite a posição (Atacante, Defensor)…',
+    initialValue: state.posicao,
+    onApply: val => {
+      if (state.posicao === val) return;
+      state.posicao = val;
+      state.pagina = 1;
+      carregar();
+    },
+  });
+
+  combos.jogador = createSearchCombo(root.querySelector('#cf-jogador'), {
+    id: 'g-f-jog',
+    label: 'Jogador',
+    placeholder: 'Digite o nome do jogador…',
+    initialValue: state.jogador,
+    onApply: val => {
+      if (state.jogador === val) return;
+      state.jogador = val;
+      state.pagina = 1;
+      carregar();
+    },
+  });
+
+  // Eventos persistentes dos botões de categoria, modo e limpar
+  root.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => {
+    state.categoria = b.dataset.cat;
+    if (state.categoria === 'total_gols') state.modo = 'nominal';
+    state.ordenar = ''; // volta à ordenação principal da nova categoria
+    state.ordem = 'desc';
+    state.pagina = 1;
+    carregar();
+  }));
+
+  root.querySelectorAll('[data-modo]').forEach(b => b.addEventListener('click', () => {
+    if (b.disabled) return;
+    state.modo = b.dataset.modo;
+    state.ordenar = state.modo === 'nominal' ? 'valor_nominal' : 'valor_proporcional';
+    state.ordem = 'desc';
+    state.pagina = 1;
+    carregar();
+  }));
+
+  root.querySelector('#g-limpar').addEventListener('click', () => {
+    state.temporada = '';
+    state.pais = '';
+    state.campeonato_id = '';
+    state.campeonato_label = '';
+    state.clube = '';
+    state.posicao = '';
+    state.jogador = '';
+    state.ordenar = '';
+    state.ordem = 'desc';
+    state.pagina = 1;
+    Object.values(combos).forEach(cb => cb.setValue(''));
+    carregar();
+  });
+}
+
+function syncControls(data) {
+  const cat = data.categoria || {};
+  const filtros = data.filtros || {};
+  const ehProp = data.modo === 'proporcional';
+
+  const descEl = root.querySelector('#g-cat-desc');
+  if (descEl) descEl.textContent = cat.desc || '';
+
+  root.querySelectorAll('[data-cat]').forEach(b => {
+    b.classList.toggle('active', b.dataset.cat === state.categoria);
+  });
+  root.querySelectorAll('[data-modo]').forEach(b => {
+    const isP = b.dataset.modo === 'proporcional';
+    b.classList.toggle('active', isP ? ehProp : !ehProp);
+    if (isP) b.disabled = state.categoria === 'total_gols';
+  });
+
+  const temFiltro = Boolean(state.temporada || state.pais || state.campeonato_id || state.clube || state.posicao || state.jogador);
+  const btnLimpar = root.querySelector('#g-limpar');
+  if (btnLimpar) btnLimpar.style.display = temFiltro ? 'inline-flex' : 'none';
+
+  // Atualiza listas dinâmicas dos comboboxes pesquisáveis
+  combos.temporada.setOptions(filtros.temporadas || []);
+  combos.pais.setOptions(filtros.paises || []);
+  combos.campeonato.setOptions(
+    (filtros.ligas || []).map(l => ({
+      value: String(l.id_campeonato),
+      label: l.campeonato,
+      sub: l.pais || '',
+    }))
+  );
+  combos.clube.setOptions(filtros.clubes || []);
+  combos.posicao.setOptions(filtros.posicoes || []);
+  combos.jogador.setOptions(filtros.jogadores || []);
+}
+
+function renderBody(data) {
+  ultimoPayload = data;
+  const bodyEl = root.querySelector('#gols-body-slot');
+  if (!bodyEl) return;
+
+  const rg = data.resumo_global || {};
+  const cat = data.categoria || {};
+  const itens = data.itens || [];
+  const corCat = cat.cor || '#ff762e';
+  const ehProp = data.modo === 'proporcional';
+  const minG = data.min_gols || 5;
+  const sortAtivo = data.ordenar || (ehProp ? 'valor_proporcional' : 'valor_nominal');
+  const ordemAtiva = data.ordem || 'desc';
+
+  const colKey = (kNom, kPct) => (ehProp ? kPct : kNom);
+
+  bodyEl.innerHTML = `
     <!-- KPIs GLOBAIS DOS GOLS -->
     <section class="sm-player-summary-grid">
       <div class="sm-summary-card" style="--card-accent:rgba(74,215,160,.22)">
         <span class="sm-sum-label">Gols Analisados</span>
         <strong class="sm-sum-val" style="color:var(--df-win)">${fmtInt(rg.total_gols)}</strong>
-        <span class="sm-sum-sub">${fmtInt(rg.jogadores_elegiveis)} atletas elegíveis (≥ ${minG} gols) · xG méd. ${rg.xg_medio_gol != null ? fmtNum(rg.xg_medio_gol, 2) : '—'}</span>
+        <span class="sm-sum-sub">${fmtInt(data.total)} atleta(s) no filtro (≥ ${minG} gols) · xG méd. ${rg.xg_medio_gol != null ? fmtNum(rg.xg_medio_gol, 2) : '—'}</span>
       </div>
       <div class="sm-summary-card" style="--card-accent:rgba(255,118,46,.22)">
         <span class="sm-sum-label">Gols de Pênalti</span>
@@ -349,62 +726,6 @@ function render(data) {
 
     <!-- CARDS DE DESTAQUES (LÍDER PROPORCIONAL × LÍDER NOMINAL) -->
     ${renderDestaques(data.destaques)}
-
-    <!-- BARRA DE FILTROS + SELETOR DE CATEGORIA E MODO -->
-    <section class="sm-card" style="margin-bottom:16px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
-        <div>
-          <strong style="font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--df-muted);">Escolha a Dimensão da Análise</strong>
-          <div style="font-size:12px;color:var(--df-secondary);margin-top:2px;">${esc(cat.desc || '')}</div>
-        </div>
-        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-          <span class="df-muted" style="font-size:11.5px;font-weight:750;">Ranquear por:</span>
-          <button type="button" class="df-pill ${ehProp ? 'active' : ''}" data-modo="proporcional" ${state.categoria === 'total_gols' ? 'disabled' : ''}>Proporcional (% dos gols)</button>
-          <button type="button" class="df-pill ${!ehProp ? 'active' : ''}" data-modo="nominal">Nominal (Total de gols)</button>
-        </div>
-      </div>
-
-      <div class="sm-chart-tabs" style="margin-bottom:14px;">
-        ${cats.map(c => `<button type="button" class="df-pill ${state.categoria === c.chave ? 'active' : ''}" data-cat="${esc(c.chave)}">${esc(c.label)}</button>`).join('')}
-      </div>
-
-      <div class="sm-filter-bar" style="margin-bottom:0;padding:12px 14px;">
-        <div class="sm-field">
-          <label for="g-temp">Temporada</label>
-          <select id="g-temp">
-            <option value="">Todas as temporadas</option>
-            ${(filtros.temporadas || []).map(tp => `<option value="${esc(tp)}" ${state.temporada === tp ? 'selected' : ''}>${esc(tp)}</option>`).join('')}
-          </select>
-        </div>
-        <div class="sm-field" style="min-width:190px;">
-          <label for="g-liga">Campeonato</label>
-          <select id="g-liga">
-            <option value="">Todos os campeonatos</option>
-            ${(filtros.ligas || []).map(l => `<option value="${l.id_campeonato}" ${String(state.campeonato_id) === String(l.id_campeonato) ? 'selected' : ''}>${esc(l.campeonato)}${l.pais ? ` (${esc(l.pais)})` : ''}</option>`).join('')}
-          </select>
-        </div>
-        <div class="sm-field">
-          <label for="g-pos">Posição</label>
-          <select id="g-pos">
-            <option value="">Todas as posições</option>
-            ${(filtros.posicoes || []).map(p => `<option value="${esc(p)}" ${state.posicao === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}
-          </select>
-        </div>
-        <div class="sm-field">
-          <label for="g-ordem">Ordem</label>
-          <select id="g-ordem">
-            <option value="desc" ${state.ordem === 'desc' ? 'selected' : ''}>Maior → Menor</option>
-            <option value="asc" ${state.ordem === 'asc' ? 'selected' : ''}>Menor → Maior</option>
-          </select>
-        </div>
-        <div class="sm-field sm-field-grow">
-          <label for="g-busca">Buscar Jogador ou Clube</label>
-          <input id="g-busca" type="search" value="${esc(state.busca)}" placeholder="Ex.: Hulk, Haaland, Palmeiras, Flamengo…">
-        </div>
-        ${(state.temporada || state.campeonato_id || state.posicao || state.busca) ? `
-          <div><button type="button" class="df-secondary-btn" id="g-limpar" style="min-height:40px;padding:0 12px;font-size:12px;">Limpar filtros</button></div>` : ''}
-      </div>
-    </section>
 
     <!-- GRÁFICOS INTERATIVOS -->
     <div class="sm-grid-2">
@@ -456,12 +777,12 @@ function render(data) {
       </section>
     </div>
 
-    <!-- TABELA RANKING COMPLETA -->
+    <!-- TABELA RANKING COMPLETA COM CABEÇALHOS ORDENÁVEIS -->
     <section class="sm-card">
       <div class="sm-card-head">
         <div>
           <h2>Ranking Completo — ${esc(cat.label)} (${ehProp ? 'Proporcional %' : 'Nominal'})</h2>
-          <small>${fmtInt(data.total)} atleta(s) com no mínimo ${minG} gols · Página ${data.pagina} de ${data.total_paginas}</small>
+          <small>${fmtInt(data.total)} atleta(s) com no mínimo ${minG} gols · Página ${data.pagina} de ${data.total_paginas} · Clique em qualquer coluna para ordenar</small>
         </div>
         <span class="sm-tier-pill" style="color:${corCat}">Corte: ≥ ${minG} gols</span>
       </div>
@@ -471,20 +792,20 @@ function render(data) {
           <thead>
             <tr>
               <th>#</th>
-              <th>Atleta</th>
-              <th>Clube</th>
-              <th>Pos.</th>
-              <th>Gols Totais</th>
-              <th style="color:${corCat}">${esc(cat.label)} (Qtd)</th>
-              <th style="color:${corCat}">${esc(cat.label)} (% Prop.)</th>
-              <th>Pênalti</th>
-              <th>Assistidos</th>
-              <th>Cabeça</th>
-              <th>Bola Parada</th>
-              <th>Contra-at.</th>
-              <th>Fora Área</th>
-              <th>76–90+'</th>
-              <th>xG / Gol</th>
+              ${thSort('nome_jogador', 'Atleta', sortAtivo, ordemAtiva)}
+              ${thSort('clube', 'Clube', sortAtivo, ordemAtiva)}
+              ${thSort('posicao', 'Pos.', sortAtivo, ordemAtiva)}
+              ${thSort('gols_total', 'Gols Totais', sortAtivo, ordemAtiva)}
+              ${thSort('valor_nominal', `${cat.label} (Qtd)`, sortAtivo, ordemAtiva, `color:${corCat}`)}
+              ${thSort('valor_proporcional', `${cat.label} (% Prop.)`, sortAtivo, ordemAtiva, `color:${corCat}`)}
+              ${thSort(colKey('gols_penalti', 'pct_penalti'), 'Pênalti', sortAtivo, ordemAtiva)}
+              ${thSort(colKey('gols_assistencia', 'pct_assistencia'), 'Assistidos', sortAtivo, ordemAtiva)}
+              ${thSort(colKey('gols_cabeca', 'pct_cabeca'), 'Cabeça', sortAtivo, ordemAtiva)}
+              ${thSort(colKey('gols_bola_parada', 'pct_bola_parada'), 'Bola Parada', sortAtivo, ordemAtiva)}
+              ${thSort(colKey('gols_contra_ataque', 'pct_contra_ataque'), 'Contra-at.', sortAtivo, ordemAtiva)}
+              ${thSort(colKey('gols_fora_area', 'pct_fora_area'), 'Fora Área', sortAtivo, ordemAtiva)}
+              ${thSort(colKey('gols_finais', 'pct_finais'), "76–90+'", sortAtivo, ordemAtiva)}
+              ${thSort('xg_medio_gol', 'xG / Gol', sortAtivo, ordemAtiva)}
             </tr>
           </thead>
           <tbody>
@@ -496,7 +817,7 @@ function render(data) {
                     ${avatarJogador(r.url_foto, r.nome_jogador, 'xs')}
                     <div>
                       <strong>${esc(r.nome_jogador)}</strong>
-                      <small>${esc(r.campeonato || '')}</small>
+                      <small>${esc(r.campeonato || '')}${r.pais ? ` · ${esc(r.pais)}` : ''}</small>
                     </div>
                   </a>
                 </td>
@@ -537,48 +858,33 @@ function render(data) {
     </section>
   `;
 
-  // Eventos
-  root.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => {
-    state.categoria = b.dataset.cat;
-    if (state.categoria === 'total_gols') state.modo = 'nominal';
-    state.pagina = 1;
-    carregar();
-  }));
-  root.querySelectorAll('[data-pick-cat]').forEach(card => card.addEventListener('click', ev => {
+  // Eventos nos cards de destaque, cabeçalhos ordenáveis e paginação
+  bodyEl.querySelectorAll('[data-pick-cat]').forEach(card => card.addEventListener('click', ev => {
     if (ev.target.closest('a')) return;
     state.categoria = card.dataset.pickCat;
-    state.pagina = 1;
-    carregar();
-  }));
-  root.querySelectorAll('[data-modo]').forEach(b => b.addEventListener('click', () => {
-    if (b.disabled) return;
-    state.modo = b.dataset.modo;
+    state.ordenar = '';
+    state.ordem = 'desc';
     state.pagina = 1;
     carregar();
   }));
 
-  root.querySelector('#g-temp')?.addEventListener('change', ev => { state.temporada = ev.target.value; state.pagina = 1; carregar(); });
-  root.querySelector('#g-liga')?.addEventListener('change', ev => { state.campeonato_id = ev.target.value; state.pagina = 1; carregar(); });
-  root.querySelector('#g-pos')?.addEventListener('change', ev => { state.posicao = ev.target.value; state.pagina = 1; carregar(); });
-  root.querySelector('#g-ordem')?.addEventListener('change', ev => { state.ordem = ev.target.value; state.pagina = 1; carregar(); });
-  root.querySelector('#g-busca')?.addEventListener('input', ev => {
-    state.busca = ev.target.value;
-    state.pagina = 1;
-    clearTimeout(buscaTimer);
-    buscaTimer = setTimeout(carregar, 320);
-  });
-  root.querySelector('#g-limpar')?.addEventListener('click', () => {
-    state.temporada = '';
-    state.campeonato_id = '';
-    state.posicao = '';
-    state.busca = '';
+  bodyEl.querySelectorAll('[data-gsort]').forEach(th => th.addEventListener('click', () => {
+    const col = th.dataset.gsort;
+    const isText = col === 'nome_jogador' || col === 'clube' || col === 'posicao';
+    if (sortAtivo === col) {
+      state.ordem = ordemAtiva === 'desc' ? 'asc' : 'desc';
+    } else {
+      state.ordenar = col;
+      state.ordem = isText ? 'asc' : 'desc';
+    }
     state.pagina = 1;
     carregar();
-  });
-  root.querySelector('#g-prev')?.addEventListener('click', () => { if (state.pagina > 1) { state.pagina--; carregar(); } });
-  root.querySelector('#g-next')?.addEventListener('click', () => { if (state.pagina < data.total_paginas) { state.pagina++; carregar(); } });
+  }));
 
-  const mount = () => renderCharts(data);
+  bodyEl.querySelector('#g-prev')?.addEventListener('click', () => { if (state.pagina > 1) { state.pagina--; carregar(); } });
+  bodyEl.querySelector('#g-next')?.addEventListener('click', () => { if (state.pagina < data.total_paginas) { state.pagina++; carregar(); } });
+
+  const mount = () => renderCharts(bodyEl, data);
   if (typeof window.echarts !== 'undefined') mount();
   else {
     let t = 0;
@@ -590,25 +896,38 @@ function render(data) {
 }
 
 document.addEventListener('df:theme', () => {
-  if (ultimoPayload) renderCharts(ultimoPayload);
+  const bodyEl = root.querySelector('#gols-body-slot');
+  if (ultimoPayload && bodyEl) renderCharts(bodyEl, ultimoPayload);
 });
 
 async function carregar() {
+  const mySeq = ++reqSeq;
   try {
     const qs = new URLSearchParams();
     qs.set('categoria', state.categoria);
     qs.set('modo', state.modo);
+    if (state.ordenar) qs.set('ordenar', state.ordenar);
     qs.set('ordem', state.ordem);
     qs.set('pagina', String(state.pagina));
     if (state.temporada) qs.set('temporada', state.temporada);
     if (state.campeonato_id) qs.set('campeonato_id', state.campeonato_id);
+    if (state.pais) qs.set('pais', state.pais);
+    if (state.clube) qs.set('clube', state.clube);
     if (state.posicao) qs.set('posicao', state.posicao);
-    if (state.busca.trim()) qs.set('busca', state.busca.trim());
+    if (state.jogador) qs.set('jogador', state.jogador);
+
     const res = await fetch(`/api/gols?${qs.toString()}`);
     if (!res.ok) throw new Error(`Erro HTTP ${res.status}`);
-    render(await res.json());
+    const data = await res.json();
+    if (mySeq !== reqSeq) return; // descarta resposta obsoleta durante digitação rápida
+
+    if (!shellMontado) montarShell(data);
+    syncControls(data);
+    renderBody(data);
   } catch (err) {
-    root.innerHTML = `<div class="df-error"><h3>Erro ao carregar análise de gols</h3><p>${esc(err.message)}</p></div>`;
+    if (mySeq !== reqSeq) return;
+    const slot = root.querySelector('#gols-body-slot') || root;
+    slot.innerHTML = `<div class="df-error"><h3>Erro ao carregar análise de gols</h3><p>${esc(err.message)}</p></div>`;
   }
 }
 

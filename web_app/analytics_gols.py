@@ -145,16 +145,28 @@ def _r(v: float | None, digits: int = 1) -> float | None:
 
 def _opcoes_filtros_gols() -> dict[str, Any]:
     t_j = db.tbl("jogos")
+    t_cl = db.tbl("clubes")
     par = db.run_parallel({
         "ligas": queries_bq.listar_ligas,
         "temps": lambda: db.query(
             f"SELECT DISTINCT temporada FROM {t_j} WHERE temporada IS NOT NULL ORDER BY temporada DESC",
             cache_key="gols_filtros_temps_v1",
         ),
+        "paises": lambda: db.query(
+            f"""
+            SELECT DISTINCT pais FROM (
+              SELECT pais FROM {t_j} WHERE pais IS NOT NULL AND TRIM(pais) <> ''
+              UNION
+              SELECT pais FROM {t_cl} WHERE pais IS NOT NULL AND TRIM(pais) <> ''
+            ) ORDER BY pais ASC
+            """,
+            cache_key="gols_filtros_paises_v1",
+        ),
     })
     return {
         "ligas": par["ligas"],
         "temporadas": [r["temporada"] for r in par["temps"] if r.get("temporada")],
+        "paises": [r["pais"] for r in par["paises"] if r.get("pais")],
         "posicoes": ["Atacante", "Meio-campista", "Defensor", "Goleiro"],
     }
 
@@ -163,6 +175,7 @@ def _carregar_base_gols(
     *,
     campeonato_id: int | None,
     temporada: str | None,
+    pais_exato: str | None = None,
 ) -> dict[str, Any]:
     t_fin = db.tbl("finalizacoes")
     t_j = db.tbl("jogos")
@@ -180,6 +193,8 @@ def _carregar_base_gols(
         wheres.append(f"j.id_campeonato = {db.sql_int(campeonato_id)}")
     if temporada:
         wheres.append(f"j.temporada = {db.sql_str(temporada)}")
+    if pais_exato:
+        wheres.append(f"LOWER(COALESCE(j.pais, '')) = LOWER({db.sql_str(pais_exato)})")
     cond = " AND ".join(wheres)
 
     sql_jogadores = f"""
@@ -200,7 +215,8 @@ def _carregar_base_gols(
             f.coord_jogador_x,
             f.coord_jogador_y,
             j.id_campeonato,
-            j.campeonato
+            j.campeonato,
+            j.pais AS pais_liga
           FROM {t_fin} f
           JOIN {t_j} j ON j.id_jogo = f.id_jogo
           WHERE {cond}
@@ -221,6 +237,7 @@ def _carregar_base_gols(
             arg_max(g.clube, g.data_partida) AS clube_fin,
             arg_max(g.id_campeonato, g.data_partida) AS id_campeonato,
             arg_max(g.campeonato, g.data_partida) AS campeonato,
+            arg_max(g.pais_liga, g.data_partida) AS pais_liga,
             COUNT(*) AS gols_total,
             COUNT(*) FILTER (WHERE g.tipo_gol = 'Pênalti' OR g.situacao = 'Pênalti') AS gols_penalti,
             COUNT(*) FILTER (WHERE g.situacao = 'Com assistência') AS gols_assistencia,
@@ -260,6 +277,7 @@ def _carregar_base_gols(
           COALESCE(jog.nome_jogador, a.nome_jogador_fin) AS nome_jogador,
           jog.nacionalidade,
           COALESCE(cl.clube, a.clube_fin) AS clube,
+          COALESCE(a.pais_liga, cl.pais) AS pais,
           pj.posicao
         FROM agg a
         LEFT JOIN {t_jog} jog ON jog.id_jogador = a.id_jogador
@@ -324,23 +342,58 @@ def _carregar_base_gols(
         LIMIT 10
     """
 
-    key_suf = f"{campeonato_id}_{temporada}"
+    key_suf = f"{campeonato_id}_{temporada}_{pais_exato}"
     par = db.run_parallel({
-        "jogadores": lambda: db.query(sql_jogadores, cache_key=f"gols_jog_v1_{key_suf}"),
-        "global": lambda: db.query(sql_global, cache_key=f"gols_glob_v1_{key_suf}"),
-        "regioes": lambda: db.query(sql_regioes, cache_key=f"gols_reg_v1_{key_suf}"),
+        "jogadores": lambda: db.query(sql_jogadores, cache_key=f"gols_jog_v2_{key_suf}"),
+        "global": lambda: db.query(sql_global, cache_key=f"gols_glob_v2_{key_suf}"),
+        "regioes": lambda: db.query(sql_regioes, cache_key=f"gols_reg_v2_{key_suf}"),
     })
     return par
+
+
+def _norm_txt(s: str | None) -> str:
+    import unicodedata
+    raw = unicodedata.normalize("NFD", str(s or ""))
+    return "".join(ch for ch in raw if unicodedata.category(ch) != "Mn").lower().strip()
+
+
+_SORT_COLS_GOLS = {
+    "nome_jogador": ("text", "nome_jogador"),
+    "clube": ("text", "clube"),
+    "posicao": ("text", "posicao"),
+    "gols_total": ("num", "gols_total"),
+    "valor_nominal": ("num", "valor_nominal"),
+    "valor_proporcional": ("num", "valor_proporcional"),
+    "gols_penalti": ("num", "gols_penalti"),
+    "pct_penalti": ("num", "pct_penalti"),
+    "gols_assistencia": ("num", "gols_assistencia"),
+    "pct_assistencia": ("num", "pct_assistencia"),
+    "gols_cabeca": ("num", "gols_cabeca"),
+    "pct_cabeca": ("num", "pct_cabeca"),
+    "gols_bola_parada": ("num", "gols_bola_parada"),
+    "pct_bola_parada": ("num", "pct_bola_parada"),
+    "gols_contra_ataque": ("num", "gols_contra_ataque"),
+    "pct_contra_ataque": ("num", "pct_contra_ataque"),
+    "gols_fora_area": ("num", "gols_fora_area"),
+    "pct_fora_area": ("num", "pct_fora_area"),
+    "gols_finais": ("num", "gols_finais"),
+    "pct_finais": ("num", "pct_finais"),
+    "xg_medio_gol": ("num", "xg_medio_gol"),
+}
 
 
 def consultar_gols(
     *,
     categoria: str = "penalti",
     modo: str = "proporcional",
+    ordenar: str | None = None,
     ordem: str = "desc",
     temporada: str | None = None,
     campeonato_id: int | None = None,
+    pais: str | None = None,
+    clube: str | None = None,
     posicao: str | None = None,
+    jogador: str | None = None,
     busca: str | None = None,
     pagina: int = 1,
 ) -> dict[str, Any]:
@@ -351,11 +404,30 @@ def consultar_gols(
         modo_norm = "nominal"
     reverso = (ordem or "desc").lower() != "asc"
 
-    par_all = db.run_parallel({
-        "base": lambda: _carregar_base_gols(campeonato_id=campeonato_id, temporada=temporada),
-        "filtros": _opcoes_filtros_gols,
-    })
-    base = par_all["base"]
+    filtros_base = _opcoes_filtros_gols()
+
+    # Resolve correspondência exata (case/acento-insensível) para temporada e país no SQL
+    temp_sql = None
+    temp_filtro_txt = _norm_txt(temporada)
+    if temp_filtro_txt:
+        for tp in filtros_base["temporadas"]:
+            if _norm_txt(tp) == temp_filtro_txt:
+                temp_sql = tp
+                break
+
+    pais_sql = None
+    pais_filtro_txt = _norm_txt(pais)
+    if pais_filtro_txt:
+        for p_opt in filtros_base["paises"]:
+            if _norm_txt(p_opt) == pais_filtro_txt:
+                pais_sql = p_opt
+                break
+
+    base = _carregar_base_gols(
+        campeonato_id=campeonato_id,
+        temporada=temp_sql,
+        pais_exato=pais_sql,
+    )
     glob_row = base["global"][0] if base["global"] else {}
     tot_g = int(_num(glob_row.get("total_gols")))
 
@@ -417,19 +489,44 @@ def consultar_gols(
         "por_regiao_gol": base["regioes"],
     }
 
-    q = (busca or "").strip().lower()
+    q_busca = _norm_txt(busca)
+    q_jog = _norm_txt(jogador)
+    q_clube = _norm_txt(clube)
+    q_pos = _norm_txt(posicao)
+    q_pais_parcial = pais_filtro_txt if (pais_filtro_txt and not pais_sql) else ""
+
+    # Lista de clubes disponíveis no recorte para autocomplete dinâmico
+    clubes_disp_set: set[str] = set()
+    jogadores_all_nomes: list[str] = []
     jogadores = []
+
     for r in base["jogadores"]:
         g_tot = int(_num(r.get("gols_total")))
         if g_tot < MIN_GOLS:
             continue
+        clube_nome = r.get("clube") or ""
+        if clube_nome:
+            clubes_disp_set.add(clube_nome)
+
         pos = r.get("posicao") or "Atacante"
-        if posicao and pos != posicao:
-            continue
         nome = r.get("nome_jogador") or ""
-        clube = r.get("clube") or ""
-        if q and q not in nome.lower() and q not in clube.lower():
+        pais_item = r.get("pais") or ""
+        nac_item = r.get("nacionalidade") or ""
+
+        if q_pais_parcial:
+            if q_pais_parcial not in _norm_txt(pais_item) and q_pais_parcial not in _norm_txt(nac_item):
+                continue
+        if q_pos and q_pos not in _norm_txt(pos):
             continue
+        if q_clube and q_clube not in _norm_txt(clube_nome):
+            continue
+        if q_jog and q_jog not in _norm_txt(nome):
+            continue
+        if q_busca and q_busca not in _norm_txt(nome) and q_busca not in _norm_txt(clube_nome):
+            continue
+
+        if len(jogadores_all_nomes) < 250 and nome:
+            jogadores_all_nomes.append(nome)
 
         def _pct(val: Any) -> float:
             return round(_num(val) * 100.0 / g_tot, 1)
@@ -438,9 +535,10 @@ def consultar_gols(
             "id_jogador": int(r["id_jogador"]),
             "nome_jogador": nome,
             "url_foto": db.img_jogador(r["id_jogador"]),
-            "nacionalidade": r.get("nacionalidade"),
+            "nacionalidade": nac_item or None,
+            "pais": pais_item or None,
             "id_clube": r.get("id_clube"),
-            "clube": clube,
+            "clube": clube_nome,
             "url_escudo": db.img_clube(r.get("id_clube")),
             "id_campeonato": r.get("id_campeonato"),
             "campeonato": r.get("campeonato"),
@@ -479,16 +577,23 @@ def consultar_gols(
         item["valor_proporcional"] = item[cat_meta["col_pct"]]
         jogadores.append(item)
 
-    if modo_norm == "nominal":
-        jogadores.sort(
-            key=lambda x: (x["valor_nominal"], x["valor_proporcional"], x["gols_total"]),
-            reverse=reverso,
-        )
+    sort_key_ativo = ordenar if ordenar in _SORT_COLS_GOLS else ("valor_nominal" if modo_norm == "nominal" else "valor_proporcional")
+    sort_kind, sort_field = _SORT_COLS_GOLS[sort_key_ativo]
+
+    if sort_kind == "text":
+        jogadores.sort(key=lambda x: _norm_txt(x.get(sort_field)), reverse=reverso)
     else:
-        jogadores.sort(
-            key=lambda x: (x["valor_proporcional"], x["valor_nominal"], x["gols_total"]),
+        com_val = [x for x in jogadores if x.get(sort_field) is not None]
+        sem_val = [x for x in jogadores if x.get(sort_field) is None]
+        com_val.sort(
+            key=lambda x: (
+                float(x[sort_field]),
+                x["valor_nominal"] if sort_field != "valor_nominal" else x["valor_proporcional"],
+                x["gols_total"],
+            ),
             reverse=reverso,
         )
+        jogadores = com_val + sem_val
 
     # Destaques rápidos (Top 1 de cada arquétipo principal, sobre a amostra filtrada)
     def _top_de(col_p: str, col_n: str) -> dict[str, Any] | None:
@@ -541,6 +646,7 @@ def consultar_gols(
         "min_gols": MIN_GOLS,
         "categoria": cat_meta,
         "modo": modo_norm,
+        "ordenar": sort_key_ativo,
         "ordem": "desc" if reverso else "asc",
         "resumo_global": resumo_global,
         "destaques": destaques,
@@ -551,5 +657,9 @@ def consultar_gols(
         "por_pagina": POR_PAGINA,
         "total_paginas": total_paginas,
         "catalogo_categorias": CATEGORIAS_GOLS,
-        "filtros": par_all["filtros"],
+        "filtros": {
+            **filtros_base,
+            "clubes": sorted(clubes_disp_set),
+            "jogadores": jogadores_all_nomes,
+        },
     }
